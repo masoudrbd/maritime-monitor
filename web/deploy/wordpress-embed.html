@@ -1,0 +1,34 @@
+<!--
+  Paste into a WordPress page via a Custom HTML block
+  (or a classic "Custom HTML" widget). Use a full-width page template
+  if your theme has one.
+
+  Replace the src URL with your PUBLIC_BASE_URL once SFTP upload is set up.
+  The ?embed=1 flag tightens the header so the iframe sits more cleanly
+  inside the theme.
+-->
+<figure class="maritime-monitor-embed" style="margin:0">
+  <iframe
+    title="Maritime Environmental Monitor"
+    src="https://masoudbanafsheh.com/wp-content/uploads/maritime-monitor/index.html?embed=1"
+    style="width:100%;height:85vh;min-height:640px;border:1px solid #e3dcd2;border-radius:8px;background:#f4f1ea"
+    loading="lazy"
+    referrerpolicy="no-referrer-when-downgrade"
+    allow="fullscreen">
+  </iframe>
+  <figcaption style="font-size:13px;color:#5c6b7a;margin-top:8px">
+    Automated Sentinel-1 observations of sea-surface features and vessels.
+    These are observations, not confirmed identifications.
+    <a href="https://masoudbanafsheh.com/wp-content/uploads/maritime-monitor/index.html" target="_blank" rel="noopener">Open the map in a new tab</a>.
+  </figcaption>
+</figure>
+
+<!--
+  Alternative: a shortcode-style wrapper if you add a tiny plugin or
+  a snippets plugin (e.g. "Shortcode in HTML"):
+
+  [maritime_monitor src="https://masoudbanafsheh.com/wp-content/uploads/maritime-monitor/index.html"]
+
+  You can also add a custom page slug such as /maritime-monitor/ that
+  only contains the block above, and link to it from the menu.
+-->

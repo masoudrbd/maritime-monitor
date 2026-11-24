@@ -116,7 +116,7 @@ def search_stac(
     url: str | None = CDSE_STAC_URL
     method = "POST"
     session = requests.Session()
-    session.headers.update({"Accept": "application/json", "User-Agent": "gulfwatch-maritime/0.1"})
+    session.headers.update({"Accept": "application/json", "User-Agent": "maritime-environmental-monitor/0.1"})
 
     while url:
         if method == "POST":
@@ -210,7 +210,7 @@ def search_odata(
     url: str | None = CDSE_ODATA_URL
     scenes: list[CatalogScene] = []
     session = requests.Session()
-    session.headers.update({"Accept": "application/json", "User-Agent": "gulfwatch-maritime/0.1"})
+    session.headers.update({"Accept": "application/json", "User-Agent": "maritime-environmental-monitor/0.1"})
 
     while url:
         resp = session.get(url, params=params if url == CDSE_ODATA_URL else None, timeout=timeout)

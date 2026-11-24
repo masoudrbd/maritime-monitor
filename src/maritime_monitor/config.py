@@ -1,4 +1,4 @@
-"""Configuration dataclasses and defaults for GulfWatch Maritime Monitor."""
+"""Configuration dataclasses and defaults for the Maritime Environmental Monitor."""
 
 from __future__ import annotations
 
@@ -27,8 +27,12 @@ CDSE_ODATA_URL = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
 CDSE_ZIPPER_URL = "https://zipper.dataspace.copernicus.eu/odata/v1/Products"
 CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
 
+PRODUCT_NAME = "Maritime Environmental Monitor"
+USER_AGENT = "maritime-environmental-monitor/0.1"
+
 DEFAULT_ZONES_PATH = DATA_DIR / "aoi_zones.geojson"
-DEFAULT_LAND_MASK_PATH = DATA_DIR / "persian_gulf_land_ne10m.geojson"
+DEFAULT_LAND_MASK_PATH = DATA_DIR / "persian_gulf_land_hres.geojson"
+FALLBACK_LAND_MASK_PATH = DATA_DIR / "persian_gulf_land_ne10m.geojson"
 DEFAULT_CONTEXT_PATH = DATA_DIR / "persian_gulf_maritime_context.geojson"
 DEFAULT_STATE_PATH = STATE_DIR / "last_seen.json"
 DEFAULT_AIS_DIR = DATA_DIR / "ais"
@@ -127,7 +131,7 @@ class LookalikeConfig:
     enable_era5_wind: bool = True
     enable_cmems_wind: bool = True
     enable_imerg_rain: bool = True
-    enable_olci_chl: bool = True
+    enable_olci_chl: bool = False
     enable_s2_optical: bool = True
     enable_context_boosts: bool = True
 
@@ -153,7 +157,7 @@ class PipelineConfig:
     aoi_geojson_path: Path | None = None
     land_mask_path: Path = DEFAULT_LAND_MASK_PATH
     context_geojson_path: Path = DEFAULT_CONTEXT_PATH
-    coastal_buffer_m: float = 350.0
+    coastal_buffer_m: float = 1000.0
 
     # Catalog & pass filtering
     lookback_hours: int = 72

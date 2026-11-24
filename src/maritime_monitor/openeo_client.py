@@ -356,7 +356,7 @@ def _run_single_tile_job(
         orbit_direction=pass_obj.orbit_direction,
         resolution_m=resolution_m,
     )
-    job_title = f"gulfwatch_{pass_obj.pass_id}_{tile.tile_id}_{resolution_m}m"
+    job_title = f"maritime_monitor_{pass_obj.pass_id}_{tile.tile_id}_{resolution_m}m"
     job = start_job_and_wait(cube, title=job_title, label=tile.tile_id)
 
     tile_dir = out_dir / tile.tile_id
@@ -422,7 +422,7 @@ def fetch_olci_l2_subset(
         bands=["CHL_NN", "CHL_OC4ME", "FLAGS"],
     )
     cube = cube.reduce_dimension(dimension="t", reducer="first").save_result(format="GTiff")
-    job = start_job_and_wait(cube, title=f"gulfwatch_olci_{tag}", label=f"OLCI:{tag}")
+    job = start_job_and_wait(cube, title=f"maritime_monitor_olci_{tag}", label=f"OLCI:{tag}")
     dest = out_dir / "optical" / f"olci_{tag}"
     dest.mkdir(parents=True, exist_ok=True)
     job.get_results().download_files(dest)
@@ -452,7 +452,7 @@ def fetch_s2_l2a_subset(
     )
     cube = cube.resample_spatial(resolution=20, projection=utm)
     cube = cube.reduce_dimension(dimension="t", reducer="first").save_result(format="GTiff")
-    job = start_job_and_wait(cube, title=f"gulfwatch_s2_{tag}", label=f"S2:{tag}")
+    job = start_job_and_wait(cube, title=f"maritime_monitor_s2_{tag}", label=f"S2:{tag}")
     dest = out_dir / "optical" / f"s2_{tag}"
     dest.mkdir(parents=True, exist_ok=True)
     job.get_results().download_files(dest)

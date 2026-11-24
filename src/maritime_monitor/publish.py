@@ -31,35 +31,9 @@ def write_outputs(
         json.dump(geojson_fc, f, indent=2)
         f.write("\n")
 
-    # Update top-level output/index.json manifest
-    root_out = out_dir.parent
-    index_path = root_out / "index.json"
-    index_data: dict[str, Any] = {"runs": []}
-    if index_path.exists():
-        try:
-            index_data = json.loads(index_path.read_text(encoding="utf-8"))
-        except Exception:
-            index_data = {"runs": []}
+    # index.json is written by web_export.export_pass_products (public schema).
 
-    runs = [r for r in (index_data.get("runs") or []) if r.get("pass_id") != pass_id]
-    runs.append(
-        {
-            "pass_id": pass_id,
-            "acq_utc": summary.get("acq_utc"),
-            "acq_rome": summary.get("acq_rome"),
-            "zone_id": summary.get("zone_id"),
-            "spill_count": summary.get("spill_count"),
-            "high_conf_spills": summary.get("high_conf_spills"),
-            "ship_count": summary.get("ship_count"),
-            "dark_vessel_candidates": summary.get("dark_vessel_candidates"),
-            "dir": out_dir.name,
-        }
-    )
-    runs.sort(key=lambda r: str(r.get("acq_utc") or ""), reverse=True)
-    index_data["runs"] = runs[:100]
-    index_path.write_text(json.dumps(index_data, indent=2) + "\n", encoding="utf-8")
-
-    return {"summary": summary_path, "geojson": geojson_path, "index": index_path}
+    return {"summary": summary_path, "geojson": geojson_path}
 
 
 def publish_wordpress_rest(

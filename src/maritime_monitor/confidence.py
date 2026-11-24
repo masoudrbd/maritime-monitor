@@ -12,6 +12,44 @@ from .rain import RainAssessment
 from .wind import WindAssessment
 
 
+def apply_low_wind_policy(
+    slick: OilSpillCandidate,
+    local_wind: WindAssessment | None = None,
+    scene_wind: WindAssessment | None = None,
+    threshold_ms: float = 3.0,
+) -> OilSpillCandidate:
+    """Mark a slick `low_wind_unreliable` if scene or local wind is below threshold.
+
+    Candidates stay in the data products; they must not be included in alerts.
+    Local wind is recorded whenever a per-slick assessment is available.
+    """
+    local_ms = None
+    if local_wind is not None and local_wind.wind_speed_ms is not None:
+        local_ms = float(local_wind.wind_speed_ms)
+    elif slick.local_wind_ms is not None:
+        local_ms = float(slick.local_wind_ms)
+    scene_ms = None
+    if scene_wind is not None and scene_wind.wind_speed_ms is not None:
+        scene_ms = float(scene_wind.wind_speed_ms)
+    if local_ms is not None:
+        slick.local_wind_ms = local_ms
+    values = [v for v in (local_ms, scene_ms) if v is not None]
+    unreliable = any(v < threshold_ms for v in values)
+    slick.low_wind_unreliable = bool(unreliable)
+    if unreliable:
+        slick.low_wind_caveat = True
+        used = local_ms if local_ms is not None else scene_ms
+        note = (
+            f"low_wind_unreliable: observed wind {used:.1f} m/s is below {threshold_ms:.1f} m/s "
+            "(calm-sea look-alikes are common); retained in data only and not alerted"
+        )
+        if slick.caveat_note and "low_wind_unreliable" not in slick.caveat_note:
+            slick.caveat_note = note + "; " + slick.caveat_note
+        elif not slick.caveat_note:
+            slick.caveat_note = note
+    return slick
+
+
 def score_slick_confidence(
     slick: OilSpillCandidate,
     wind: WindAssessment | None = None,
@@ -19,6 +57,7 @@ def score_slick_confidence(
     optical: OpticalAssessment | None = None,
     context: SlickContext | None = None,
     cfg: LookalikeConfig | None = None,
+    scene_wind: WindAssessment | None = None,
 ) -> OilSpillCandidate:
     """Compute itemized confidence_score [0..1] combining SAR + wind + rain + optical + context."""
     cfg = cfg or LookalikeConfig()
@@ -126,4 +165,12 @@ def score_slick_confidence(
     else:
         slick.caveat_note = "Multi-factor SAR assessment; biogenic films or local wind anomalies cannot be fully excluded without in-situ verification."
 
+    if context is not None:
+        slick.nearest_ship_km = context.nearest_ship_km
+    apply_low_wind_policy(
+        slick,
+        local_wind=wind,
+        scene_wind=scene_wind,
+        threshold_ms=cfg.low_wind_threshold_ms,
+    )
     return slick

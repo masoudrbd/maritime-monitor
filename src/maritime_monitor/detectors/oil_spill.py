@@ -47,6 +47,9 @@ class OilSpillCandidate:
     geometry_wgs84: dict[str, Any]
     enrichment: dict[str, Any] = field(default_factory=dict)
     score_breakdown: dict[str, Any] = field(default_factory=dict)
+    local_wind_ms: float | None = None
+    low_wind_unreliable: bool = False
+    nearest_ship_km: float | None = None
 
     def to_geojson_feature(self) -> dict[str, Any]:
         props: dict[str, Any] = {
@@ -74,6 +77,9 @@ class OilSpillCandidate:
             "confidence_score": round(self.confidence_score, 3),
             "confidence": self.confidence,
             "low_wind_caveat": self.low_wind_caveat,
+            "low_wind_unreliable": self.low_wind_unreliable,
+            "local_wind_ms": round(self.local_wind_ms, 2) if self.local_wind_ms is not None else None,
+            "nearest_ship_km": round(self.nearest_ship_km, 2) if self.nearest_ship_km is not None else None,
             "caveat_note": self.caveat_note,
         }
         if self.score_breakdown:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convenience entry point for GulfWatch Maritime Monitor."""
+"""Convenience entry point for Maritime Environmental Monitor."""
 
 from __future__ import annotations
 

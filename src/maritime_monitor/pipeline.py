@@ -1,4 +1,4 @@
-"""Main orchestrator for GulfWatch Maritime SAR monitoring pipeline."""
+"""Main orchestrator for the Maritime Environmental Monitor SAR pipeline."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from .config import (
     DEFAULT_LAND_MASK_PATH,
     DEFAULT_STATE_PATH,
     OUTPUT_DIR,
+    PRODUCT_NAME,
     USER_TZ,
     PipelineConfig,
     parse_bbox,
@@ -31,7 +32,7 @@ from .config import (
 from .context import assess_slick_context, load_maritime_context
 from .detectors.oil_spill import OilSpillCandidate, detect_oil_spills
 from .detectors.ship_cfar import ShipDetection, detect_ships_cfar
-from .land_mask import build_ocean_mask
+from .land_mask import build_ocean_mask, filter_coastal_slicks, load_land_union
 from .openeo_client import (
     TileSpec,
     connect_openeo,
@@ -41,6 +42,7 @@ from .openeo_client import (
 )
 from .optical import assess_optical_lookalikes
 from .publish import publish_remote, write_outputs
+from .web_export import export_pass_products
 from .rain import assess_rain_cell
 from .state import (
     get_month_credits_used,
@@ -222,18 +224,34 @@ def analyze_raster_tile(
         pass_id=tag,
     )
 
+    # Drop slicks that touch the buffered coastline / tidal flats (vector safety net).
+    xs = [transform.c, transform.c + w * transform.a]
+    ys = [transform.f, transform.f + h * transform.e]
+    lons, lats = to_wgs.transform([min(xs), max(xs), max(xs), min(xs)], [min(ys), min(ys), max(ys), max(ys)])
+    tile_bounds = (min(lons), min(lats), max(lons), max(lats))
+    try:
+        land = load_land_union(cfg.land_mask_path, tile_bounds)
+        spills, dropped_coast = filter_coastal_slicks(
+            spills, land, buffer_m=cfg.coastal_buffer_m, bounds_wgs84=tile_bounds
+        )
+        if dropped_coast:
+            print(f"  Coastal filter: dropped {len(dropped_coast)} slick(s) touching the {cfg.coastal_buffer_m:.0f} m shoreline buffer.", flush=True)
+    except Exception as exc:
+        print(f"  Coastal filter skipped ({type(exc).__name__}: {exc})", flush=True)
+
     rendered: Path | None = None
     if quicklook_path is not None:
         rendered = render_quicklook(
             out_png=quicklook_path,
+            spills=spills,
+            ships=ships,
+            acq_utc=acq_time_utc,
+            pass_id=f"{pass_id} ({tile_id})" if tile_id else pass_id,
             vv_db=vv_db,
             ocean_mask=ocean_mask,
             transform=transform,
             crs=crs,
-            spills=spills,
-            ships=ships,
-            title=f"GulfWatch SAR Quicklook — {pass_id} ({tile_id})",
-            subtitle=f"{acq_time_utc.astimezone(USER_TZ).strftime('%Y-%m-%d %H:%M %Z')} | {acq_time_utc.strftime('%Y-%m-%d %H:%M UTC')} | {px_m:.0f} m spacing",
+            land_geom=None,
             wind=wind,
         )
 
@@ -330,30 +348,40 @@ def _enrich_and_score_spills(
             optical=optical,
             context=ctx,
             cfg=cfg.lookalike,
+            scene_wind=scene_wind,
         )
 
     spills.sort(key=lambda c: (c.confidence_score, c.area_km2), reverse=True)
     return optical_credits
 
 
+def _alertable_spill_counts(spills: list[OilSpillCandidate]) -> tuple[int, int, int]:
+    high = sum(1 for s in spills if s.confidence == "high" and not s.low_wind_unreliable)
+    med = sum(1 for s in spills if s.confidence == "medium" and not s.low_wind_unreliable)
+    unreliable = sum(1 for s in spills if s.low_wind_unreliable)
+    return high, med, unreliable
+
+
 def _format_alert_message(summary: dict[str, Any], remote_urls: dict[str, str]) -> tuple[str, str, bool]:
     spills = summary["spill_count"]
-    high_spills = summary["high_conf_spills"]
-    med_spills = summary["med_conf_spills"]
+    high_spills = summary.get("high_conf_spills_alertable", summary["high_conf_spills"])
+    med_spills = summary.get("med_conf_spills_alertable", summary["med_conf_spills"])
     ships = summary["ship_count"]
     dark = summary["dark_vessel_candidates"]
+    suppressed = int(summary.get("low_wind_unreliable_count") or 0)
 
     high_priority = (high_spills > 0) or (med_spills > 0) or (dark > 0)
     title = (
-        f"GulfWatch SAR: {spills} slick(s), {ships} vessel(s)"
-        + (f", {dark} dark candidate(s)" if dark else "")
+        f"{PRODUCT_NAME}: {high_spills + med_spills} alertable slick(s), {ships} vessel(s)"
+        + (f", {dark} with no AIS broadcast observed" if dark else "")
         + f" — {summary['pass_id']}"
     )
     lines = [
         f"Area: {summary['aoi_name']} ({summary['zone_id']})",
         f"Time: {summary['acq_rome']} ({summary['acq_utc']})",
         f"Platform/Orbit: {summary['platform']} rel {summary['relative_orbit']} {summary['orbit_direction']}",
-        f"Slick candidates: {spills} (high={high_spills}, med={med_spills})",
+        f"Alertable slicks: {high_spills} high / {med_spills} medium "
+        f"(of {spills} candidates; {suppressed} not alerted due to wind < 3 m/s)",
         f"Vessels (CFAR): {ships} | AIS matched={summary['ais_matched']} | "
         f"No AIS broadcast observed={dark} | AIS-only={summary.get('ais_only_count', 0)}",
         f"Wind: {summary['wind_summary']}",
@@ -430,16 +458,22 @@ def run_local_tiff(
         coastal_buffer_m=cfg.coastal_buffer_m,
     )
     png_path = run_dir / "quicklook.png"
+    try:
+        land_geom = load_land_union(cfg.land_mask_path, bbox)
+    except Exception:
+        land_geom = None
     render_quicklook(
         out_png=png_path,
+        spills=spills,
+        ships=ships,
+        acq_utc=ts,
+        pass_id=pass_id,
+        aoi_name=cfg.aoi_name,
         vv_db=vv_db,
         ocean_mask=ocean_mask,
         transform=transform,
         crs=crs,
-        spills=spills,
-        ships=ships,
-        title=f"GulfWatch SAR Quicklook — {pass_id}",
-        subtitle=f"{ts.astimezone(USER_TZ).strftime('%Y-%m-%d %H:%M %Z')} | {ts.strftime('%Y-%m-%d %H:%M UTC')} | {px_m:.0f} m spacing",
+        land_geom=land_geom,
         wind=wind,
         ais_report=ais_report,
     )
@@ -460,11 +494,30 @@ def run_local_tiff(
     )
     fc = _build_geojson(spills, ships, ais_only=ais_report.ais_only)
     write_outputs(run_dir, pass_id, summary, fc)
+    export_pass_products(
+        run_dir,
+        summary,
+        fc,
+        output_root=cfg.output_dir,
+        land_geom=land_geom,
+        coastal_buffer_m=cfg.coastal_buffer_m,
+        vv_db=vv_db,
+        ocean_mask=ocean_mask,
+        transform=transform,
+        crs=crs,
+        bounds_wgs84=bbox,
+        acq_utc=ts,
+        write_quicklook=False,  # already written above
+    )
 
     if send_alerts and cfg.enable_alerts:
         title, msg, high_prio = _format_alert_message(summary, {})
-        summary["alert_results"] = dispatch_alerts(title, msg, image_path=png_path, high_priority=high_prio)
-        write_outputs(run_dir, pass_id, summary, fc)
+        # Slicks below 3 m/s are not alerted; vessel-only alerts may still go out.
+        if high_prio:
+            summary["alert_results"] = dispatch_alerts(title, msg, image_path=png_path, high_priority=high_prio)
+            write_outputs(run_dir, pass_id, summary, fc)
+        elif summary.get("alerts_suppressed_low_wind"):
+            summary["alert_results"] = [{"status": "skipped", "reason": "low_wind_unreliable: slicks retained in data only"}]
 
     return summary
 
@@ -486,6 +539,7 @@ def _build_summary(
     high_s = sum(1 for s in spills if s.confidence == "high")
     med_s = sum(1 for s in spills if s.confidence == "medium")
     low_s = sum(1 for s in spills if s.confidence == "low")
+    high_alert, med_alert, unreliable = _alertable_spill_counts(spills)
     slick_summaries = [
         {
             "detection_id": s.detection_id,
@@ -494,6 +548,9 @@ def _build_summary(
             "area_km2": round(s.area_km2, 3),
             "confidence": s.confidence,
             "confidence_score": round(s.confidence_score, 3),
+            "local_wind_ms": round(s.local_wind_ms, 2) if s.local_wind_ms is not None else None,
+            "low_wind_unreliable": s.low_wind_unreliable,
+            "nearest_ship_km": round(s.nearest_ship_km, 2) if s.nearest_ship_km is not None else None,
             "score_breakdown": s.score_breakdown,
             "caveat_note": s.caveat_note,
         }
@@ -513,6 +570,10 @@ def _build_summary(
         "high_conf_spills": high_s,
         "med_conf_spills": med_s,
         "low_conf_spills": low_s,
+        "high_conf_spills_alertable": high_alert,
+        "med_conf_spills_alertable": med_alert,
+        "low_wind_unreliable_count": unreliable,
+        "alerts_suppressed_low_wind": bool(unreliable > 0 and high_alert == 0 and med_alert == 0),
         "total_spill_area_km2": round(sum(s.area_km2 for s in spills), 3),
         "slick_candidates": slick_summaries,
         "ship_count": len(ships),
@@ -723,14 +784,15 @@ def run_pipeline(
             tile_png = pass_dir / f"quicklook_{tile.tile_id}.png"
             render_quicklook(
                 out_png=tile_png,
+                spills=t_spills,
+                ships=[s for s in all_ships if tile.bbox[0] <= s.lon <= tile.bbox[2] and tile.bbox[1] <= s.lat <= tile.bbox[3]],
+                acq_utc=p.acq_mid,
+                pass_id=f"{p.pass_id} ({tile.tile_id})",
+                aoi_name=cfg.aoi_name,
                 vv_db=vv_db,
                 ocean_mask=ocean_mask,
                 transform=transform,
                 crs=crs,
-                spills=t_spills,
-                ships=[s for s in all_ships if tile.bbox[0] <= s.lon <= tile.bbox[2] and tile.bbox[1] <= s.lat <= tile.bbox[3]],
-                title=f"GulfWatch SAR — {p.pass_id} ({tile.tile_id})",
-                subtitle=f"{p.acq_rome_str} | {p.acq_utc_str} | {px_m:.0f} m spacing",
                 wind=wind,
                 ais_report=ais_report,
             )
@@ -759,6 +821,36 @@ def run_pipeline(
         )
         fc = _build_geojson(all_spills, all_ships, ais_only=ais_report.ais_only)
         paths = write_outputs(pass_dir, p.pass_id, summary, fc)
+        # Public web layout (index.json, detections_web, radar overlay)
+        try:
+            last_vv, last_mask, last_tr, last_crs = None, None, None, None
+            if tile_rasters:
+                tif_for_overlay = tile_rasters[0][1]
+                last_vv, _, _, last_tr, last_crs, _ = _read_geotiff_bands(tif_for_overlay, units="linear")
+                last_mask = build_ocean_mask(
+                    width=last_vv.shape[1],
+                    height=last_vv.shape[0],
+                    transform=last_tr,
+                    crs=last_crs,
+                    land_mask_path=cfg.land_mask_path,
+                    coastal_buffer_m=cfg.coastal_buffer_m,
+                )
+            export_pass_products(
+                pass_dir,
+                summary,
+                fc,
+                output_root=cfg.output_dir,
+                coastal_buffer_m=cfg.coastal_buffer_m,
+                vv_db=last_vv,
+                ocean_mask=last_mask,
+                transform=last_tr,
+                crs=last_crs,
+                bounds_wgs84=pass_bbox,
+                acq_utc=p.acq_mid,
+                write_quicklook=False,
+            )
+        except Exception as exc:
+            print(f"  Web export skipped ({type(exc).__name__}: {exc})", flush=True)
 
         remote_urls: dict[str, str] = {}
         if cfg.enable_publish_remote:
@@ -773,14 +865,19 @@ def run_pipeline(
 
         if cfg.enable_alerts:
             title, msg, high_prio = _format_alert_message(summary, remote_urls)
-            click_url = remote_urls.get("quicklook.png") or next(iter(remote_urls.values()), None)
-            summary["alert_results"] = dispatch_alerts(
-                title=title,
-                message=msg,
-                image_path=main_png if main_png.exists() else None,
-                click_url=click_url,
-                high_priority=high_prio,
-            )
+            if high_prio:
+                click_url = remote_urls.get("quicklook.png") or next(iter(remote_urls.values()), None)
+                summary["alert_results"] = dispatch_alerts(
+                    title=title,
+                    message=msg,
+                    image_path=main_png if main_png.exists() else None,
+                    click_url=click_url,
+                    high_priority=high_prio,
+                )
+            elif summary.get("alerts_suppressed_low_wind"):
+                summary["alert_results"] = [{"status": "skipped", "reason": "low_wind_unreliable: slicks retained in data only"}]
+            else:
+                summary["alert_results"] = [{"status": "skipped", "reason": "no alertable slicks or vessels"}]
 
         write_outputs(pass_dir, p.pass_id, summary, fc)
         mark_pass_processed(
@@ -807,7 +904,7 @@ def run_pipeline(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="GulfWatch Maritime — Sentinel-1 SAR oil slick & vessel traffic monitor",
+        description="Maritime Environmental Monitor — Sentinel-1 SAR slick & vessel traffic pipeline",
     )
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="Check catalog and process pending passes once")
@@ -832,7 +929,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--ais-provider", type=str, default="auto", choices=["auto", "aisstream", "gfw", "file", "none"])
     p.add_argument("--ais-file", type=Path, default=None, help="Path to local AIS JSONL/CSV cache")
     p.add_argument("--tiff-units", type=str, default="auto", choices=["auto", "linear", "db"])
-    p.add_argument("--no-optical", action="store_true", help="Skip targeted Sentinel-3 OLCI / Sentinel-2 checks")
+    p.add_argument("--no-optical", action="store_true", help="Skip targeted Sentinel-2 (and OLCI) optical checks")
+    p.add_argument("--enable-olci", action="store_true", help="Enable Sentinel-3 OLCI chlorophyll checks (off by default; uses openEO credits)")
     p.add_argument("--no-ocn", action="store_true", help="Skip Sentinel-1 L2 OCN wind download")
     p.add_argument("--no-rain", action="store_true", help="Skip GPM IMERG rain-cell query")
     p.add_argument("--no-alerts", action="store_true", help="Disable ntfy/Telegram/SMTP alerts")
@@ -860,7 +958,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_alerts=not args.no_alerts,
         enable_publish_remote=not args.no_publish,
     )
-    cfg.lookalike.enable_olci_chl = not args.no_optical
+    cfg.lookalike.enable_olci_chl = bool(args.enable_olci) and not args.no_optical
     cfg.lookalike.enable_s2_optical = not args.no_optical
     cfg.lookalike.enable_ocn_wind = not args.no_ocn
     cfg.lookalike.enable_imerg_rain = not args.no_rain

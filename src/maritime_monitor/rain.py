@@ -45,7 +45,7 @@ def _earthdata_session() -> requests.Session | None:
     user = (os.getenv("EARTHDATA_USER") or "").strip()
     pw = (os.getenv("EARTHDATA_PASS") or "").strip()
     s = requests.Session()
-    s.headers.update({"User-Agent": "gulfwatch-maritime/0.1"})
+    s.headers.update({"User-Agent": "maritime-environmental-monitor/0.1"})
     if token:
         s.headers["Authorization"] = f"Bearer {token}"
         return s

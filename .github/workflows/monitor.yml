@@ -1,4 +1,4 @@
-name: GulfWatch Maritime SAR Monitor
+name: Maritime Environmental Monitor
 
 on:
   schedule:
@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gulfwatch-sar-monitor
+  group: maritime-monitor-sar
   cancel-in-progress: false
 
 jobs:

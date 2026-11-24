@@ -31,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gulfwatch-ais-record
+  group: maritime-monitor-ais-record
   cancel-in-progress: false
 
 jobs:

@@ -1,0 +1,71 @@
+{
+  "type": "FeatureCollection",
+  "name": "gulfwatch_aoi_zones",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "hormuz",
+        "name": "Strait of Hormuz Bottleneck",
+        "description": "Primary maritime traffic bottleneck between Qeshm, Musandam, and the Tunb islands",
+        "bbox": [55.10, 25.75, 57.15, 27.05]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[55.10, 25.75], [57.15, 25.75], [57.15, 27.05], [55.10, 27.05], [55.10, 25.75]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "hormuz_wide",
+        "name": "Strait of Hormuz & Approaches",
+        "description": "Wider Strait of Hormuz and eastern Gulf/Gulf of Oman approaches",
+        "bbox": [54.20, 25.30, 57.30, 27.10]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[54.20, 25.30], [57.30, 25.30], [57.30, 27.10], [54.20, 27.10], [54.20, 25.30]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "central_gulf",
+        "name": "Central Persian Gulf",
+        "description": "Central shipping lanes and offshore infrastructure corridor",
+        "bbox": [50.50, 24.40, 54.20, 28.00]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[50.50, 24.40], [54.20, 24.40], [54.20, 28.00], [50.50, 28.00], [50.50, 24.40]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "northern_gulf",
+        "name": "Northern Persian Gulf",
+        "description": "Northern gulf approaches and coastal waters",
+        "bbox": [48.00, 27.50, 51.50, 30.20]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[48.00, 27.50], [51.50, 27.50], [51.50, 30.20], [48.00, 30.20], [48.00, 27.50]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "persian_gulf_all",
+        "name": "Full Persian Gulf & Strait of Hormuz",
+        "description": "Combined Persian Gulf and Strait of Hormuz bounding box",
+        "bbox": [48.00, 23.90, 57.40, 30.30]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[48.00, 23.90], [57.40, 23.90], [57.40, 30.30], [48.00, 30.30], [48.00, 23.90]]]
+      }
+    }
+  ]
+}

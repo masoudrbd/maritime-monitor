@@ -24,7 +24,7 @@ from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
 from .catalog import geodesic_area_km2, group_scenes_into_passes, search_scenes
-from .config import USER_TZ, load_zone_geometry
+from .config import USER_AGENT, USER_TZ, load_zone_geometry
 
 ACQUISITION_PLANS_PAGE = (
     "https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans"
@@ -39,7 +39,7 @@ _PLAN_NAME_RE = re.compile(
     r"s1([acd])_mp_user_(\d{8}t\d{6})_(\d{8}t\d{6})",
     re.IGNORECASE,
 )
-_USER_AGENT = "gulfwatch-maritime/0.1 (environmental monitoring; acquisition-plan parse)"
+_USER_AGENT = f"{USER_AGENT} (acquisition-plan parse)"
 
 
 def _local_tag(tag: str) -> str:

@@ -1,4 +1,4 @@
-"""End-to-end synthetic & unit tests for GulfWatch Maritime Monitor (0 CDSE credits)."""
+"""End-to-end synthetic & unit tests for Maritime Environmental Monitor (0 CDSE credits)."""
 
 from __future__ import annotations
 

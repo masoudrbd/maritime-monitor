@@ -1,0 +1,5 @@
+# The repository root ignores *.png (pipeline quicklooks). Re-include
+# Leaflet icons and any radar PNGs that belong to this public app.
+!*.png
+!vendor/images/*.png
+!data/**/*.png

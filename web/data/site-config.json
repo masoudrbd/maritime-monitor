@@ -1,0 +1,14 @@
+{
+  "ntfy": {
+    "server": "https://ntfy.sh",
+    "topic": ""
+  },
+  "email": {
+    "provider": "mailpoet",
+    "subscribePage": "",
+    "formAction": "",
+    "formEmailField": "data[email]",
+    "hiddenFields": {},
+    "iframeSrc": ""
+  }
+}

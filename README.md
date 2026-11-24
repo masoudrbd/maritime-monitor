@@ -1,4 +1,4 @@
-# GulfWatch Maritime — Sentinel-1 SAR Environmental & Vessel Traffic Monitor
+# Maritime Environmental Monitor — Sentinel-1 SAR Environmental & Vessel Traffic
 
 Automated, zero-infrastructure-cost pipeline for monitoring **surface oil slick candidates** (with multi-factor look-alike filtering & confidence scoring), **radar vessel traffic**, and **AIS transponder correlation** over the **Strait of Hormuz and Persian Gulf** using Copernicus Sentinel-1 IW GRD data on the **Copernicus Data Space Ecosystem (CDSE)** openEO backend.
 
@@ -10,12 +10,12 @@ Designed to run unattended on **GitHub Actions** (free tier) or locally on **mac
 
 1. **Catalog check (`catalog.py`)**: Queries CDSE STAC (`stac.dataspace.copernicus.eu/v1/search`, OData fallback) for new Sentinel-1 IW GRD (`VV` + `VH`) scenes over the configured AOI (`hormuz` by default, or `hormuz_wide`, `central_gulf`, `northern_gulf`, `persian_gulf_all`, or custom bbox/GeoJSON).
 2. **Backscatter (`openeo_client.py`)**: Authenticates headlessly to `https://openeo.dataspace.copernicus.eu` (OAuth client, refresh token, or `CDSE_USER`/`CDSE_PASSWORD`), splits overlaps into ≤ 150 km tiles, and runs `sar_backscatter(coefficient="sigma0-ellipsoid", noise_removal=True)` at 20 m UTM with `job_options` (`python-memory` 3G, needed by the Orfeo backscatter worker), respecting CDSE's 2-concurrent-job cap. **Do not request `ellipsoid_incidence_angle=True`**: CDSE advertises the option and `validate_process_graph` returns no errors, but the batch job then fails at runtime with FeatureUnsupported and often empty logs ([forum thread](https://forum.dataspace.copernicus.eu/t/error-in-sar-backscatter-when-ellipsoid-incidence-angle-true/5247)). Incidence for CMOD5.n is estimated locally from the IW right-looking swath geometry and orbit direction (near ~29°, far ~46°). On job failure the client prints `job.logs()`; if they are empty it prints the job id and this hint.
-3. **Land masking (`land_mask.py`)**: Rasterizes Natural Earth 10 m coastlines and 226 minor islands (`data/persian_gulf_land_ne10m.geojson`) with a 350 m coastal buffer.
+3. **Land masking (`land_mask.py`)**: Rasterizes a higher-resolution Gulf land mask (`data/persian_gulf_land_hres.geojson`, GSHHG full-resolution coastline plus OSM tidal flats / mud) with a configurable **1 km** coastal buffer. Slicks that still touch the buffered shoreline are dropped from alerts and from the public web layer (they remain in the full `detections.geojson` archive only if produced before the filter). Natural Earth 10 m is kept as a fallback.
 4. **Oil slick detection (`detectors/oil_spill.py`)**: Adaptive 5 km local ocean VV background + dark patch threshold (`<= -19 dB` and `>= 3.5 dB` contrast on 2× linear-averaged ~40 m spacing), computing `contrast_db`, `edge_sharpness_db_per_100m`, `filament_score`, `bright_rim_excess_db`, `major_axis_deg_180`, and `bg_1km_vv_db`.
 5. **Multi-factor look-alike scoring (`wind.py`, `rain.py`, `optical.py`, `context.py`, `confidence.py`)**:
-   - **Wind**: Sentinel-1 L2 OCN (`IW_OCN__2S` OWI wind via CDSE OData) + local ~1 km **CMOD5.n** inversion from `VV` + estimated IW incidence angle, optionally guided by **ERA5** (`cdsapi`) or **Copernicus Marine** (`copernicusmarine`) wind direction. Penalizes `< 3.0 m/s` (calm-sea look-alikes) and notes/penalizes `> 10.5 m/s` (wave dispersion).
+   - **Wind**: Sentinel-1 L2 OCN (`IW_OCN__2S` OWI wind via CDSE OData) + local ~1 km **CMOD5.n** inversion from `VV` + estimated IW incidence angle, optionally guided by **ERA5** (`cdsapi`) or **Copernicus Marine** (`copernicusmarine`) wind direction. If **scene or local wind is below 3.0 m/s**, slicks are marked `low_wind_unreliable`, kept in the data products, and **not alerted** (calm-sea look-alikes are common). Winds `> 10.5 m/s` are noted and lightly penalized (wave dispersion).
    - **Rain cells**: NASA **GPM IMERG Half-Hourly V07** (`GPM_3IMERGHHE`/`L`) precipitation rate via OPeNDAP subsetting + SAR gust-front morphology heuristic (roundish dark core with bright rim excess `>= +1.3 dB`).
-   - **Natural films & optical confirmation**: Targeted **Sentinel-3 OLCI L2 Water** (`SENTINEL3_OLCI_L2_WATER`, `CHL_NN` + `FLAGS` cloud/land bitmask) for chlorophyll-a algal blooms (`>= 3.0 mg/m³`) and optional **Sentinel-2 L2A** (`SCL` water/cloud mask) within ±1 day — queried **only** for top candidate slick bounding boxes (`max_optical_checks_per_run = 3`) to protect credits.
+   - **Natural films & optical confirmation**: Optional **Sentinel-3 OLCI L2 Water** chlorophyll checks are **off by default** (`enable_olci_chl = False`; pass `--enable-olci` to turn them on) so a missing `chl_oc4me.nc` asset cannot spend openEO credits on a failed job. Optional **Sentinel-2 L2A** (`SCL` water/cloud mask) within ±1 day is still queried only for top candidate slick bounding boxes (`max_optical_checks_per_run = 3`). Use `--no-optical` to skip both.
    - **Maritime context boosts**: Proximity to CFAR-detected ships, **straight trail alignment** behind a vessel, and proximity to offshore platforms/terminals and shipping lanes (`data/persian_gulf_maritime_context.geojson`, 491 OSM features, with optional Overpass query outside the Gulf).
    - Every slick outputs an itemized `score_breakdown` and `lookalike_factors` in `detections.geojson` and `summary.json`. All external datasets are optional/pluggable; the pipeline runs cleanly even when optional keys are absent.
 6. **Ship detection & AIS (`detectors/ship_cfar.py`, `ais.py`)**: 2D censored annulus CFAR on `VH`+`VV` at 20 m, cross-checked against **AISStream.io** (live/cached) or **Global Fishing Watch API v3** (`public-global-sar-presence:latest`).
@@ -145,7 +145,20 @@ Keep the existing `monitor.yml` 6-hour catalog cron as it is; zones and scheduli
 
 AISStream coverage can be sparse in the Strait of Hormuz even when the same client receives a steady stream in other regions. A subscription confirmation with `CompressionEnabled: true` only means the socket and key were accepted, not that terrestrial AIS is being received in the AOI. The recorder will still store an empty window (manifest `position_count: 0`); the monitor then falls back to GFW v3 historical presence, which typically lags a few days.
 
+## 3c. Public web data layout and cartographic quicklook
+
+Each processed pass writes a stable public layout under `output/` for a companion map viewer (the viewer itself lives in `web/` and is maintained separately):
+
+- `output/index.json` — list of passes (date, `pass_id`, counts, wind, bbox, file paths, overlay bounds)
+- `output/<pass_id>/detections_web.geojson` — simplified high/medium slicks + all ships, with a tight property set (`id`, `type`, `confidence`, `area_km2`, `wind`, `ais_status`, `mmsi`)
+- `output/<pass_id>/radar_overlay.png` — north-up, unannotated EPSG:4326 image for a Leaflet `imageOverlay`, with bounds in `index.json`
+
+The schema is documented in [`docs/data_schema.md`](docs/data_schema.md).
+
+The cartographic `quicklook.png` uses a grey σ⁰ VV backdrop, shaded land, only high/medium slicks as filled polygons with small numeric IDs, a side table (ID, area, confidence, local wind, nearest ship), AIS-coloured ship markers, a scale bar, north arrow, lat/lon grid, and a prominent low-wind banner when wind is below 3 m/s. If the SAR raster is not on disk, the map degrades to a land/ocean fallback.
+
 ## 4. Free-Tier Budget & Limitations
+
 
 - **CDSE openEO**: **10,000 credits/month**, max **2 concurrent jobs**. Hormuz bottleneck passes (`hormuz` zone, 1–2 tiles at 20 m) cost ~15–30 credits/pass. Targeted OLCI/S2 checks run only on up to 3 candidate slick bboxes ≥ 0.30 km² (~2–5 credits each), keeping monthly usage comfortably under 1,200 credits.
 - **Look-alike caveats**: Even with wind, rain, OLCI chlorophyll, and S2 optical checks, biogenic films under cloudy skies, thermal fronts, or localized sub-grid wind shadows (< 1 km) can still produce dark SAR patches. Confidence scores are decision-support indicators, not chemical proof.

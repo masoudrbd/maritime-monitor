@@ -1,0 +1,30 @@
+{
+  "pass_id": "20261121_S1D_R093_DES",
+  "platform": "S1D",
+  "relative_orbit": 93,
+  "orbit_direction": "DESCENDING",
+  "acq_utc": "2026-11-21T02:06:40Z",
+  "acq_rome": "2026-11-21 03:06 CET",
+  "zone_id": "hormuz",
+  "aoi_name": "Strait of Hormuz Bottleneck",
+  "resolution_m": 20,
+  "spill_count": 695,
+  "high_conf_spills": 7,
+  "med_conf_spills": 90,
+  "low_conf_spills": 598,
+  "total_spill_area_km2": 1092.555,
+  "ship_count": 246,
+  "ais_matched": 0,
+  "dark_vessel_candidates": 0,
+  "ais_unverified": 246,
+  "wind_summary": "Wind (s1_ocn_owi): 2.3 m/s (CMOD5.n ~2.8 m/s @ 41.2\u00b0) LOW WIND (<3 m/s): high calm-sea look-alike risk.",
+  "credits_used_or_est": 37.0,
+  "ais": {
+    "provider": "aisstream.io",
+    "status": "error",
+    "ais_records_loaded": 0,
+    "matched_count": 0,
+    "unverified_count": 246,
+    "note": "AISStream snapshot failed: TimeoutError: timed out during opening handshake"
+  }
+}
