@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+output/*
+!output/.gitkeep
+*.tif
+*.tiff
+*.png
+*.zip
+.pytest_cache/
+state/ais_cache.jsonl
+
+# Keep pass-window recordings (data/ais/<pass_id>/*.jsonl.gz) in git when present.
+
+data/ais/live_capture_*/

@@ -1,0 +1,95 @@
+name: AIS pass-window recorder
+
+# Every 2 hours, check whether a Sentinel-1 IW pass over the AOI starts soon.
+# If the recording window (pass start − 30 min) begins within the next 2.5 hours,
+# sleep until then and record AISStream.io traffic until pass end + 30 min.
+# GitHub-hosted jobs may run for up to 6 hours, which covers 2.5 h wait + ~1 h record.
+#
+# Most cron ticks exit in a minute or two. Long runs happen only around real passes
+# (a few per week over the Hormuz bottleneck). Recordings are committed to
+# data/ais/<pass_id>/ so the later 6-hourly monitor workflow can match CFAR
+# detections against broadcasts observed at acquisition time.
+#
+# Trade-offs are documented in the README (Actions queue delay vs a local cron /
+# always-on recorder).
+
+on:
+  schedule:
+    - cron: "20 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      zone:
+        description: "AOI zone (hormuz, hormuz_wide, central_gulf, northern_gulf, persian_gulf_all)"
+        required: false
+        default: "hormuz"
+      max_wait_hours:
+        description: "Record only if the AIS window starts within this many hours"
+        required: false
+        default: "2.5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gulfwatch-ais-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Predict passes and record the next window if it is close
+        env:
+          AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
+        run: |
+          set -euo pipefail
+          ZONE="${{ github.event.inputs.zone || 'hormuz' }}"
+          WAIT="${{ github.event.inputs.max_wait_hours || '2.5' }}"
+          if [ -z "${AISSTREAM_API_KEY:-}" ]; then
+            echo "AISSTREAM_API_KEY is not set; skipping recording."
+            exit 0
+          fi
+          python run.py --predict-passes --zone "$ZONE" --days 5
+          python scripts/ais_collector.py --record-next-pass --zone "$ZONE" --max-wait-hours "$WAIT" --days 5
+
+      - name: Upload recorded AIS as a workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ais-recording-${{ github.run_number }}
+          path: |
+            data/ais/**
+            !data/ais/README.md
+            !data/ais/.gitkeep
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Commit new recordings so the monitor workflow can read them
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git status --porcelain -- data/ais | grep -q .; then
+            git add data/ais
+            git commit -m "chore(ais): store pass-window AIS recording [skip ci]"
+            git pull --rebase || true
+            git push
+          else
+            echo "No new AIS recordings to commit."
+          fi

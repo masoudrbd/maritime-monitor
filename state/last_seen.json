@@ -1,0 +1,19 @@
+{
+  "last_checked_utc": null,
+  "monthly_credit_estimate": {
+    "2026-11": 50.0
+  },
+  "processed_passes": {
+    "20261121_S1D_R093_DES": {
+      "acq_utc": "2026-11-21T02:06:40Z",
+      "processed_at_utc": "2026-11-23T17:03:00.641091+00:00",
+      "ship_count": 246,
+      "spill_count": 695
+    }
+  },
+  "schema_version": 1,
+  "seen_product_ids": [
+    "S1D_IW_GRDH_1SDV_20261121T020615_20261121T020640_005559_00AA4E_A0FA_COG",
+    "S1D_IW_GRDH_1SDV_20261121T020640_20261121T020705_005559_00AA4E_96E9_COG"
+  ]
+}
