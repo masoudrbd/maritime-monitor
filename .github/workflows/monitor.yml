@@ -1,8 +1,8 @@
 name: Maritime Environmental Monitor
 
 on:
-  schedule:
-    - cron: "15 */6 * * *"
+  # schedule:
+  #   - cron: "15 */6 * * *"
   workflow_dispatch:
     inputs:
       zone:
