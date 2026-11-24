@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import math
 import os
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from pyproj import Geod
 from shapely.geometry import box
@@ -41,6 +41,13 @@ CDSE_SAR_BACKSCATTER_KWARGS: dict[str, Any] = {
 DEFAULT_JOB_OPTIONS: dict[str, str] = {
     "python-memory": "3G",
 }
+
+# CDSE returns HTTP 429 when two batch jobs are created together. Retry the
+# same create/start/status call; do not submit a second job for a start that
+# was only rate-limited.
+_RATE_LIMIT_ATTEMPTS = 5
+_RATE_LIMIT_BACKOFF_CAP_S = 30.0
+_TILE_START_GAP_S = 1.0
 
 OPENEO_WEB_EDITOR = "https://open.dataspace.copernicus.eu/"
 
@@ -323,22 +330,221 @@ def format_failed_job_report(job, label: str) -> str:
     return "\n".join(lines)
 
 
-def start_job_and_wait(cube, *, title: str, label: str, job_options: dict | None = None):
-    """Create a batch job, wait for it, and print logs (or a hint) on failure."""
-    opts = DEFAULT_JOB_OPTIONS if job_options is None else job_options
-    job = cube.create_job(title=title, job_options=opts)
+def _coerce_http_status(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _exception_chain(exc: BaseException):
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while isinstance(current, BaseException) and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        cause = getattr(current, "__cause__", None)
+        current = cause if isinstance(cause, BaseException) else None
+
+
+def _exception_http_status(exc: BaseException) -> int | None:
+    """Status from OpenEoApiError, OpenEoApiPlainError, or requests.HTTPError."""
+    for attr in ("http_status_code", "status_code", "status"):
+        code = _coerce_http_status(getattr(exc, attr, None))
+        if code is not None:
+            return code
+    response = getattr(exc, "response", None)
+    if response is not None:
+        code = _coerce_http_status(getattr(response, "status_code", None))
+        if code is not None:
+            return code
+    return None
+
+
+def _exception_text(exc: BaseException) -> str:
+    parts = [str(exc)]
+    message = getattr(exc, "message", None)
+    if isinstance(message, str):
+        parts.append(message)
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, str):
+            parts.append(arg)
+    return "\n".join(parts)
+
+
+def _is_too_many_requests(exc: BaseException) -> bool:
+    """True for HTTP 429 / 'Too Many Requests'.
+
+    Matches openeo ``OpenEoApiError`` / ``OpenEoApiPlainError`` (status 429),
+    ``requests.HTTPError`` (status 429), or any message containing
+    ``Too Many Requests``.
+    """
+    for current in _exception_chain(exc):
+        if _exception_http_status(current) == 429:
+            return True
+        if "Too Many Requests" in _exception_text(current):
+            return True
+    return False
+
+
+def _header_value(headers: Any, name: str) -> Any:
+    if headers is None:
+        return None
+    getter = getattr(headers, "get", None)
+    if callable(getter):
+        direct = getter(name)
+        if direct is not None:
+            return direct
+    if hasattr(headers, "items"):
+        wanted = name.lower()
+        for key, value in headers.items():
+            if str(key).lower() == wanted:
+                return value
+    return None
+
+
+def _parse_retry_seconds(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        return seconds if seconds >= 0 else None
+    text = str(value).strip()
+    if not text:
+        return None
     try:
-        job.start_and_wait(print=lambda msg: print(f"  [{label}] {msg}"))
-    except Exception:
+        seconds = float(text)
+    except ValueError:
+        seconds = None
+    else:
+        return seconds if seconds >= 0 else None
+    try:
+        from email.utils import parsedate_to_datetime
+
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+
+
+def _retry_after_seconds(exc: BaseException) -> float | None:
+    """Seconds from a Retry-After or X-Retry-In header, when the error carries one."""
+    for current in _exception_chain(exc):
+        sources = []
+        response = getattr(current, "response", None)
+        if response is not None:
+            sources.append(getattr(response, "headers", None))
+        sources.append(getattr(current, "headers", None))
+        for headers in sources:
+            for name in ("Retry-After", "X-Retry-In"):
+                parsed = _parse_retry_seconds(_header_value(headers, name))
+                if parsed is not None:
+                    return parsed
+        text = _exception_text(current)
+        lowered = text.lower()
+        for name in ("Retry-After", "X-Retry-In"):
+            idx = lowered.find(name.lower())
+            if idx < 0:
+                continue
+            tail = text[idx + len(name) :].lstrip(" \t:=\"'")
+            token: list[str] = []
+            for ch in tail:
+                if ch.isdigit() or (ch == "." and token):
+                    token.append(ch)
+                else:
+                    break
+            parsed = _parse_retry_seconds("".join(token))
+            if parsed is not None:
+                return parsed
+    return None
+
+
+def _rate_limit_backoff_seconds(failed_attempt: int) -> float:
+    """5s, 10s, 20s, ... capped at 30s. ``failed_attempt`` is 1-based."""
+    delay = 5.0 * (2 ** (failed_attempt - 1))
+    return min(_RATE_LIMIT_BACKOFF_CAP_S, delay)
+
+
+def _format_delay_seconds(delay: float) -> str:
+    if abs(delay - round(delay)) < 1e-9:
+        return str(int(round(delay)))
+    return f"{delay:g}"
+
+
+def _call_with_rate_limit_retry(phase: str, fn: Callable[[], Any], *, label: str) -> Any:
+    """Run ``fn`` up to 5 times. Only HTTP 429 is retried."""
+    for attempt in range(1, _RATE_LIMIT_ATTEMPTS + 1):
         try:
-            print(format_failed_job_report(job, label), file=sys.stderr)
-        except Exception as report_exc:
+            return fn()
+        except Exception as exc:
+            if not _is_too_many_requests(exc) or attempt >= _RATE_LIMIT_ATTEMPTS:
+                raise
+            delay = _retry_after_seconds(exc)
+            if delay is None:
+                delay = _rate_limit_backoff_seconds(attempt)
             print(
-                f"  Failed to collect logs for openEO job {getattr(job, 'job_id', '?')}: "
-                f"{type(report_exc).__name__}: {report_exc}",
+                f"  [{label}] rate-limited on {phase} ... retrying in {_format_delay_seconds(delay)}s",
                 file=sys.stderr,
             )
-        raise
+            time.sleep(delay)
+    raise RuntimeError(f"rate-limit retry loop exited without a result ({phase})")
+
+
+def start_job_and_wait(cube, *, title: str, label: str, job_options: dict | None = None):
+    """Create a batch job, wait for it, and print logs (or a hint) on failure.
+
+    Create, start, and status polls are retried on HTTP 429. A failed start is
+    retried on the same job object. A 429 is not reported as a failed batch job
+    and does not print the FeatureUnsupported hint.
+    """
+    opts = DEFAULT_JOB_OPTIONS if job_options is None else job_options
+    job = _call_with_rate_limit_retry(
+        "create",
+        lambda: cube.create_job(title=title, job_options=opts),
+        label=label,
+    )
+    original_start = job.start
+    original_describe = job.describe
+    started = False
+
+    def start_same_job():
+        nonlocal started
+        if started:
+            return job
+        result = _call_with_rate_limit_retry("start", original_start, label=label)
+        started = True
+        return result
+
+    def describe_with_retry():
+        return _call_with_rate_limit_retry("status", original_describe, label=label)
+
+    try:
+        job.start = start_same_job
+        job.describe = describe_with_retry
+        try:
+            job.start_and_wait(print=lambda msg: print(f"  [{label}] {msg}"))
+        except Exception as exc:
+            if _is_too_many_requests(exc):
+                raise
+            try:
+                print(format_failed_job_report(job, label), file=sys.stderr)
+            except Exception as report_exc:
+                print(
+                    f"  Failed to collect logs for openEO job {getattr(job, 'job_id', '?')}: "
+                    f"{type(report_exc).__name__}: {report_exc}",
+                    file=sys.stderr,
+                )
+            raise
+    finally:
+        job.start = original_start
+        job.describe = original_describe
     return job
 
 
@@ -380,27 +586,21 @@ def fetch_pass_tiles(
     resolution_m: int = 20,
     max_concurrent_jobs: int = 2,
 ) -> list[tuple[TileSpec, Path, float | None]]:
-    """Run openEO batch jobs for a pass's tiles, respecting CDSE 2-concurrent-job cap."""
-    workers = max(1, min(2, int(max_concurrent_jobs), len(tiles)))
+    """Run openEO batch jobs for a pass's tiles, one after another.
+
+    ``max_concurrent_jobs`` is kept for compatibility. Tiles are always started
+    sequentially, with a 1 second gap, so a 429 on one tile cannot abort a
+    sibling that was launched in parallel.
+    """
+    _ = max_concurrent_jobs
     out: list[tuple[TileSpec, Path, float | None]] = []
-
-    if workers == 1:
-        for tile in tiles:
-            tif_path, credits = _run_single_tile_job(connection, pass_obj, tile, out_dir, resolution_m)
-            out.append((tile, tif_path, credits))
-        return out
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        fut_map = {
-            pool.submit(_run_single_tile_job, connection, pass_obj, t, out_dir, resolution_m): t
-            for t in tiles
-        }
-        for fut in concurrent.futures.as_completed(fut_map):
-            t = fut_map[fut]
-            tif_path, credits = fut.result()
-            out.append((t, tif_path, credits))
-
-    out.sort(key=lambda item: item[0].tile_id)
+    for index, tile in enumerate(tiles):
+        if index > 0:
+            time.sleep(_TILE_START_GAP_S)
+        tif_path, credits = _run_single_tile_job(
+            connection, pass_obj, tile, out_dir, resolution_m
+        )
+        out.append((tile, tif_path, credits))
     return out
 
 
