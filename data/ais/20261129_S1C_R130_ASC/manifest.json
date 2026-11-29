@@ -1,0 +1,26 @@
+{
+  "pass_id": "20261129_S1C_R130_ASC",
+  "zone_id": "hormuz",
+  "bbox": [
+    54.800000000000004,
+    25.45,
+    57.449999999999996,
+    27.35
+  ],
+  "window_start_utc": "2026-11-29T13:53:50Z",
+  "window_end_utc": "2026-11-29T14:54:45Z",
+  "window_start_rome": "2026-11-29 14:53 CET",
+  "window_end_rome": "2026-11-29 15:54 CET",
+  "started_utc": "2026-11-29T13:53:50Z",
+  "finished_utc": "2026-11-29T14:54:45Z",
+  "position_count": 0,
+  "static_count": 0,
+  "unique_mmsi": 0,
+  "raw_messages": 1,
+  "message_types": {
+    "SubscriptionConfirmation": 1
+  },
+  "reconnects": 0,
+  "positions_file": "positions.jsonl.gz",
+  "static_file": "static.jsonl.gz"
+}
