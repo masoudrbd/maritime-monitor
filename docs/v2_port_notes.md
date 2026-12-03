@@ -32,6 +32,6 @@ Last update: 2026-12-04 00:40 CET (Europe/Rome).
 - ERA5 client retries bounded (maximum_tries 4, 30 s) so a CDS outage cannot eat the job budget.
 
 ## Open / next
-- Live ERA5 fetch test (free CDS): CDS read timeouts at 00:2x CET; rerun: `MM_WORK_DIR=../work_fb python ../era5_live.py`.
+- Live ERA5 fetch test (free CDS), 00:21-00:45 CET: CDS read timeouts + queue; after the 20 min deadline it fell back cleanly (files [] in 1418 s). Data path not verified live; rerun `MM_WORK_DIR=../work_fb python ../era5_live.py`.
 - Approvals needed: push, secrets, environments, schedule, public release, backend choice (cdse_cog instead of openEO).
 - Mac temp folder ~/mmport_tmp (my copies) not deleted — needs the owner's OK.
