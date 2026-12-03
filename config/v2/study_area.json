@@ -1,0 +1,138 @@
+{
+ "_doc": "Maritime Environmental Monitor study area (Strait of Hormuz and approaches). Copied from the static-structure first-run config; paths are relative to data/v2/.",
+ "study_name": "hormuz_r57_r166_expanded",
+ "processing_bbox": [
+  53.85,
+  24.09,
+  58.49,
+  27.78
+ ],
+ "aoi_bbox": [
+  55.1,
+  25.75,
+  57.15,
+  27.05
+ ],
+ "crs": "EPSG:32640",
+ "resolution_m": 20.0,
+ "coast_buffer_m": 200.0,
+ "target_orbits": [
+  {
+   "orbit": 57,
+   "direction": "ASCENDING",
+   "code": "R057_ASC"
+  },
+  {
+   "orbit": 166,
+   "direction": "DESCENDING",
+   "code": "R166_DES"
+  }
+ ],
+ "platforms": [
+  "S1C",
+  "S1D"
+ ],
+ "orbit_grids": {
+  "R057_ASC": {
+   "crs": "EPSG:32640",
+   "resolution_m": 20.0,
+   "width": 15561,
+   "height": 20439,
+   "transform": [
+    20.0,
+    0.0,
+    340240.0,
+    0.0,
+    -20.0,
+    3073240.0
+   ],
+   "bbox_utm": [
+    340240.0,
+    2664460.0,
+    651460.0,
+    3073240.0
+   ],
+   "bbox_wgs84": [
+    55.3786,
+    24.0844,
+    58.5372,
+    27.7751
+   ]
+  },
+  "R166_DES": {
+   "crs": "EPSG:32640",
+   "resolution_m": 20.0,
+   "width": 16399,
+   "height": 20556,
+   "transform": [
+    20.0,
+    0.0,
+    179720.0,
+    0.0,
+    -20.0,
+    3075480.0
+   ],
+   "bbox_utm": [
+    179720.0,
+    2664360.0,
+    507700.0,
+    3075480.0
+   ],
+   "bbox_wgs84": [
+    53.7506,
+    24.0591,
+    57.0782,
+    27.8039
+   ]
+  }
+ },
+ "paths": {
+  "landmask_core_20m_tif": "masks/landmask_core_20m.tif",
+  "landmask_buffer200_20m_tif": "masks/landmask_buffer200_20m.tif",
+  "exclusion_core_geojson": "masks/exclusion_core.geojson",
+  "exclusion_buffer200_geojson": "masks/exclusion_buffer200.geojson",
+  "mask_provenance_json": "masks/mask_v2_provenance.json",
+  "final_static_list_geojson": "static/final_static_list.geojson",
+  "static_structures_viewer_geojson": "../../viewer/data/static_structures_v1.geojson"
+ },
+ "ship_static_filter": {
+  "version": "ship_static_filter_v1",
+  "output_dir": "outputs/static_v1/ship_filter",
+  "final_list": {
+   "combined_geojson": "outputs/static_v1/static_structures_combined.geojson",
+   "gfw_csv": "outputs/static_v1/gfw_crosscheck/gfw_in_study_area_vs_ours.csv",
+   "output_prefix": "outputs/static_v1/final_static_list",
+   "exclude_sources": [
+    "static_stats_only_in_detector_exclusion"
+   ],
+   "gfw_match_radius_m": 60.0,
+   "gfw_confirm_min_months": 48,
+   "gfw_ignore_below_months": 12,
+   "gfw_reference_min_months": 48,
+   "gfw_reference_requires_coverage": true,
+   "gfw_reference_excludes_land_core": true
+  },
+  "filter": {
+   "distance_m": 100.0,
+   "classes": {
+    "confirmed": "static_structure_confirmed",
+    "candidate": "static_structure_candidate"
+   },
+   "flagged_objects_remove_ships": false,
+   "vessel_file_name": "vessels_v3b.geojson",
+   "input_dir": "outputs/static_v1/ship_filter/input",
+   "viewer_manifest": "outputs/static_v1/ship_filter/static_filter_v1.json",
+   "flagged_but_gfw_confirmed_remove_ships": true
+  }
+ },
+ "aoi_zone": {
+  "zone_id": "hormuz",
+  "name": "Strait of Hormuz Bottleneck"
+ },
+ "legacy_bbox": [
+  54.2,
+  25.0,
+  58.5,
+  27.6
+ ]
+}

@@ -85,7 +85,7 @@ def publish_wordpress_rest(
             f"<li>Pass ID: {summary.get('pass_id')}</li>"
             f"<li>Acquisition: {summary.get('acq_rome')} ({summary.get('acq_utc')})</li>"
             f"<li>Surface slick candidates: {summary.get('spill_count')} (high confidence: {summary.get('high_conf_spills')})</li>"
-            f"<li>Radar vessel detections: {summary.get('ship_count')} (dark candidates: {summary.get('dark_vessel_candidates')})</li>"
+            f"<li>Radar vessel detections: {summary.get('ship_count')} (no AIS broadcast observed: {summary.get('ais_unmatched_vessels')})</li>"
             f"</ul>"
         )
         if png_url:

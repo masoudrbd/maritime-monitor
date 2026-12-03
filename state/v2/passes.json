@@ -1,0 +1,286 @@
+{
+ "version": 1,
+ "passes": {
+  "20260529_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-05-29T02:14:42",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260530_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-05-30T02:14:51",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260602_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-06-02T14:15:55",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260603_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-06-03T14:16:05",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260623_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-06-23T02:14:53",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260627_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-06-27T14:16:12",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260629_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-06-29T02:14:40",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260703_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-03T14:15:54",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260711_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-11T02:14:41",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260715_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-15T14:15:55",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260717_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-17T02:14:47",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260721_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-21T14:16:14",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260729_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-07-29T02:14:47",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260802_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-02T14:16:14",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260804_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-04T02:14:42",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260808_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-08T14:15:56",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260816_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-16T02:14:43",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260820_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-20T14:15:57",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260822_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-22T02:14:49",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260826_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-08-26T14:16:15",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260903_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-03T02:14:49",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260907_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-07T14:16:16",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260909_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-09T02:14:44",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260913_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-13T14:15:58",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260921_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-21T02:14:44",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260925_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-25T14:15:58",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20260927_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-09-27T02:14:50",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261001_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-01T14:16:16",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261009_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-09T02:14:50",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261013_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-13T14:16:16",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261015_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-15T02:14:44",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261019_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-19T14:15:58",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261027_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-27T02:14:44",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261031_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-10-31T14:15:58",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261102_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-02T02:14:49",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261106_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-06T14:16:16",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261114_S1D_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-14T02:14:49",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261118_S1D_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-18T14:16:15",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261120_S1C_R166_DES": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-20T02:14:44",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  },
+  "20261124_S1C_R057_ASC": {
+   "status": "published",
+   "model_src": "ERA5",
+   "t_mid_utc": "2026-11-24T14:15:57",
+   "attempts": 1,
+   "source": "published before the GitHub Actions pipeline"
+  }
+ },
+ "updated_utc": "2026-12-03T22:51:41Z"
+}

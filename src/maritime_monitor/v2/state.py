@@ -1,0 +1,74 @@
+"""Processed-pass state (state/v2/passes.json, committed back to the repo by the workflow).
+
+status:
+  published      on the site with ERA5 wind (final)
+  era5_pending   on the site with the radar-only wind gate; re-run after retry_after_utc
+  failed         last attempt failed; retried on the next run (up to max_attempts)
+  skipped        not processable (e.g. no sea-contributing slice); never retried
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .settings import STATE_DIR, parse_utc, pipeline_cfg, utc_now_iso
+
+STATE_FILE = STATE_DIR / "passes.json"
+MAX_ATTEMPTS = 3
+
+
+def load(path: Path = STATE_FILE) -> dict:
+    if path.exists():
+        return json.loads(path.read_text())
+    return {"version": 1, "passes": {}}
+
+
+def save(state: dict, path: Path = STATE_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state["updated_utc"] = utc_now_iso()
+    state["passes"] = dict(sorted(state["passes"].items()))
+    path.write_text(json.dumps(state, indent=1, sort_keys=False) + "\n")
+
+
+def mark(state: dict, pid: str, status: str, **kw) -> dict:
+    rec = state["passes"].setdefault(pid, {"attempts": 0})
+    rec.update(kw)
+    rec["status"] = status
+    rec["updated_utc"] = utc_now_iso()
+    if status == "era5_pending":
+        days = int(pipeline_cfg()["era5"]["retry_after_days"])
+        rec["retry_after_utc"] = (parse_utc(kw.get("t_mid_utc") or rec["t_mid_utc"]) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        rec.pop("retry_after_utc", None)
+    return rec
+
+
+def todo(state: dict, discovered: list[dict], now: datetime | None = None) -> list[dict]:
+    """Passes to process now: new ones first (newest first), then due ERA5 re-runs, then failed retries."""
+    now = now or datetime.now(timezone.utc)
+    max_retry = int(pipeline_cfg()["era5"]["max_retry_days"])
+    new, rerun, retry = [], [], []
+    for d in discovered:
+        rec = state["passes"].get(d["pass_id"])
+        if rec is None:
+            new.append(d)
+        elif rec["status"] == "era5_pending":
+            due = parse_utc(rec["retry_after_utc"]) <= now
+            stale = parse_utc(d["t_mid_utc"]) < now - timedelta(days=max_retry)
+            if due and not stale:
+                rerun.append(d)
+        elif rec["status"] == "failed" and rec.get("attempts", 0) < MAX_ATTEMPTS:
+            retry.append(d)
+    new.sort(key=lambda d: d["t_mid_utc"], reverse=True)
+    return new + rerun + retry
+
+
+def seed_from_pass_times(pass_times: list[dict]) -> dict:
+    st = {"version": 1, "passes": {}}
+    for p in pass_times:
+        st["passes"][p["pass_id"]] = {
+            "status": "published", "model_src": "ERA5", "t_mid_utc": p["t_mid_utc"],
+            "attempts": 1, "source": "published before the GitHub Actions pipeline",
+        }
+    return st

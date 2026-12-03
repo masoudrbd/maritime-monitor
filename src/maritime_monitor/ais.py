@@ -48,7 +48,7 @@ class AISMatchReport:
     status: str  # ok | skipped | lagged_snapshot | error
     ais_records_loaded: int
     matched_count: int
-    dark_candidate_count: int  # CFAR targets with no AIS broadcast observed (timely window)
+    ais_unmatched_count: int  # CFAR targets with no AIS broadcast observed (timely window)
     unverified_count: int
     max_time_offset_min: float | None
     note: str
@@ -61,8 +61,8 @@ class AISMatchReport:
             "status": self.status,
             "ais_records_loaded": self.ais_records_loaded,
             "matched_count": self.matched_count,
-            "dark_vessel_candidates": self.dark_candidate_count,
-            "no_ais_broadcast_observed": self.dark_candidate_count,
+            "ais_unmatched_vessels": self.ais_unmatched_count,
+            "no_ais_broadcast_observed": self.ais_unmatched_count,
             "ais_only_count": self.ais_only_count,
             "unverified_count": self.unverified_count,
             "max_time_offset_min": round(self.max_time_offset_min, 1) if self.max_time_offset_min is not None else None,
@@ -646,7 +646,7 @@ def cross_check_ships(
             status="ok",
             ais_records_loaded=0,
             matched_count=0,
-            dark_candidate_count=0,
+            ais_unmatched_count=0,
             unverified_count=0,
             max_time_offset_min=None,
             note="No CFAR vessel detections to cross-check.",
@@ -695,7 +695,7 @@ def cross_check_ships(
                 status="skipped",
                 ais_records_loaded=0,
                 matched_count=0,
-                dark_candidate_count=0,
+                ais_unmatched_count=0,
                 unverified_count=len(ships),
                 max_time_offset_min=None,
                 note=f"No AIS records within +/-30 min of pass time in {ais_cache_file}.",
@@ -709,7 +709,7 @@ def cross_check_ships(
                 status="skipped",
                 ais_records_loaded=0,
                 matched_count=0,
-                dark_candidate_count=0,
+                ais_unmatched_count=0,
                 unverified_count=len(ships),
                 max_time_offset_min=None,
                 note="GFW_API_TOKEN not set.",
@@ -723,7 +723,7 @@ def cross_check_ships(
                 status="error",
                 ais_records_loaded=0,
                 matched_count=0,
-                dark_candidate_count=0,
+                ais_unmatched_count=0,
                 unverified_count=len(ships),
                 max_time_offset_min=None,
                 note=f"GFW query failed: {type(exc).__name__}: {exc}",
@@ -737,7 +737,7 @@ def cross_check_ships(
                 status="skipped",
                 ais_records_loaded=0,
                 matched_count=0,
-                dark_candidate_count=0,
+                ais_unmatched_count=0,
                 unverified_count=len(ships),
                 max_time_offset_min=None,
                 note="AISSTREAM_API_KEY not set.",
@@ -758,7 +758,7 @@ def cross_check_ships(
                 status="error",
                 ais_records_loaded=0,
                 matched_count=0,
-                dark_candidate_count=0,
+                ais_unmatched_count=0,
                 unverified_count=len(ships),
                 max_time_offset_min=None,
                 note=f"AISStream snapshot failed: {type(exc).__name__}: {exc}",
@@ -769,7 +769,7 @@ def cross_check_ships(
         status="skipped",
         ais_records_loaded=0,
         matched_count=0,
-        dark_candidate_count=0,
+        ais_unmatched_count=0,
         unverified_count=len(ships),
         max_time_offset_min=None,
         note="No timely AIS source configured (set AISSTREAM_API_KEY, GFW_API_TOKEN, or --ais-file).",
@@ -793,7 +793,7 @@ def _match_positions(
             status="skipped",
             ais_records_loaded=0,
             matched_count=0,
-            dark_candidate_count=0,
+            ais_unmatched_count=0,
             unverified_count=len(ships),
             max_time_offset_min=None,
             note="AIS source returned 0 vessel positions in AOI/window.",
@@ -809,7 +809,7 @@ def _match_positions(
 
     used_mmsi: set[str] = set()
     matched = 0
-    dark = 0
+    unmatched = 0
     unverified = 0
 
     for ship in ships:
@@ -841,7 +841,7 @@ def _match_positions(
         elif timely:
             # Neutral phrasing: a possible unbroadcast vessel, not an accusation.
             ship.ais_status = "no_ais_broadcast_observed"
-            dark += 1
+            unmatched += 1
         else:
             ship.ais_status = "unverified_ais_lag"
             unverified += 1
@@ -852,7 +852,7 @@ def _match_positions(
         note = (
             f"Matched {matched}/{len(ships)} CFAR targets against {len(positions)} AIS vessels "
             f"within {match_radius_m:.0f} m (median time offset {median_offset:.1f} min). "
-            f"{dark} CFAR target(s) had no AIS broadcast observed. "
+            f"{unmatched} CFAR target(s) had no AIS broadcast observed. "
             f"{len(ais_only)} AIS contact(s) had no corresponding radar detection."
         )
     else:
@@ -868,7 +868,7 @@ def _match_positions(
         status=status,
         ais_records_loaded=len(positions),
         matched_count=matched,
-        dark_candidate_count=dark,
+        ais_unmatched_count=unmatched,
         unverified_count=unverified,
         max_time_offset_min=max_offset,
         note=note,
@@ -884,7 +884,7 @@ def _match_gfw_cells(
     cell_radius_m: float = 2500.0,
 ) -> AISMatchReport:
     matched = 0
-    dark = 0
+    unmatched = 0
     unverified = 0
 
     for ship in ships:
@@ -902,8 +902,8 @@ def _match_gfw_cells(
             ship.ais_status = "matched_gfw_ais"
             matched += 1
         elif near_unmatched:
-            ship.ais_status = "dark_vessel_candidate"
-            dark += 1
+            ship.ais_status = "ais_unmatched_vessel"
+            unmatched += 1
         else:
             ship.ais_status = "unverified_gfw_gap"
             unverified += 1
@@ -913,7 +913,7 @@ def _match_gfw_cells(
         status="ok",
         ais_records_loaded=len(gfw_matched) + len(gfw_unmatched),
         matched_count=matched,
-        dark_candidate_count=dark,
+        ais_unmatched_count=unmatched,
         unverified_count=unverified,
         max_time_offset_min=60.0,
         note=(

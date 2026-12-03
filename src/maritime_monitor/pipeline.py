@@ -367,13 +367,13 @@ def _format_alert_message(summary: dict[str, Any], remote_urls: dict[str, str]) 
     high_spills = summary.get("high_conf_spills_alertable", summary["high_conf_spills"])
     med_spills = summary.get("med_conf_spills_alertable", summary["med_conf_spills"])
     ships = summary["ship_count"]
-    dark = summary["dark_vessel_candidates"]
+    n_unmatched = summary["ais_unmatched_vessels"]
     suppressed = int(summary.get("low_wind_unreliable_count") or 0)
 
-    high_priority = (high_spills > 0) or (med_spills > 0) or (dark > 0)
+    high_priority = (high_spills > 0) or (med_spills > 0) or (n_unmatched > 0)
     title = (
         f"{PRODUCT_NAME}: {high_spills + med_spills} alertable slick(s), {ships} vessel(s)"
-        + (f", {dark} with no AIS broadcast observed" if dark else "")
+        + (f", {n_unmatched} with no AIS broadcast observed" if n_unmatched else "")
         + f" — {summary['pass_id']}"
     )
     lines = [
@@ -383,7 +383,7 @@ def _format_alert_message(summary: dict[str, Any], remote_urls: dict[str, str]) 
         f"Alertable slicks: {high_spills} high / {med_spills} medium "
         f"(of {spills} candidates; {suppressed} not alerted due to wind < 3 m/s)",
         f"Vessels (CFAR): {ships} | AIS matched={summary['ais_matched']} | "
-        f"No AIS broadcast observed={dark} | AIS-only={summary.get('ais_only_count', 0)}",
+        f"No AIS broadcast observed={n_unmatched} | AIS-only={summary.get('ais_only_count', 0)}",
         f"Wind: {summary['wind_summary']}",
         f"AIS: {summary['ais']['note']}",
     ]
@@ -578,8 +578,8 @@ def _build_summary(
         "slick_candidates": slick_summaries,
         "ship_count": len(ships),
         "ais_matched": ais_report.matched_count,
-        "dark_vessel_candidates": ais_report.dark_candidate_count,
-        "no_ais_broadcast_observed": ais_report.dark_candidate_count,
+        "ais_unmatched_vessels": ais_report.ais_unmatched_count,
+        "no_ais_broadcast_observed": ais_report.ais_unmatched_count,
         "ais_only_count": ais_report.ais_only_count,
         "ais_unverified": ais_report.unverified_count,
         "ais": ais_report.to_dict(),

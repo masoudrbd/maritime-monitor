@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>About — Maritime Environmental Monitor</title>
+  <link rel="stylesheet" href="css/fonts.css" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/project.css" />
+  <style>
+    main { max-width: 40rem; margin: 2rem auto; padding: 0 1.25rem 3rem; }
+    h1 { font-size: 1.8rem; margin-bottom: 0.3rem; }
+    .lead { color: var(--muted); margin-top: 0; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; }
+    a { color: var(--accent); text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <p><a href="index.html">← Back to the map</a></p>
+    <h1>Maritime Environmental Monitor</h1>
+    <p class="lead">Automated Sentinel-1 observations of possible sea-surface slicks and their possible sources around the Strait of Hormuz. These layers are observations, not confirmed identifications and not legal findings.</p>
+
+    <h2>What the map shows</h2>
+    <p>The main view shows slick candidates from the v2 dark-spot detector with the hybrid wind gate (gate C), and a possible source when one is found — a nearby vessel or a static structure. Everything else (all vessels, all static structures, wind, land mask, methods) is behind <strong>More layers</strong>.</p>
+    <p>The default background is the nearest-date Sentinel-2 true-colour image within seven days of the radar pass, kept only when scene cloud cover is at most 20% (and cloud over the monitored area, when that check can be made cheaply). If no clear image is found, the map falls back to Esri World Imagery. A one-tap control switches to the Sentinel-1 radar of that pass when the overlay is available.</p>
+
+    <h2>How a possible source is chosen</h2>
+    <p>This is a first-cut wind screen, not a full back-trajectory. Wind direction is the meteorological “from” bearing (ERA5 at the pass hour, with the 6-hour mean speed shown on the card; the model wind inside the Sentinel-1 product on 24 Nov 2026, which has no hourly history). Oil is assumed to drift roughly downwind, so a possible source lies upwind of the slick. A radar-derived CMOD5.n speed is shown only as a small details line.</p>
+    <p>Vessel sources are limited to strong, ship-sized v3b detections: length 50–400&nbsp;m, aspect below 5, CFAR margin at least 10&nbsp;dB, and at least 5 pixels. Detections inside the slick, or within a 1-pixel (40&nbsp;m) boundary buffer, are not used as sources. Static structures remain eligible. Until AIS is joined, vessels are labelled <strong>radar vessel (AIS not yet checked)</strong>.</p>
+    <p>An optional wind-flow layer (off by default, under More layers) draws ERA5 u/v at the pass hour as a light canvas particle animation. If you prefer reduced motion, it shows static arrows instead. No extra animation library is used.</p>
+    <ol>
+      <li>Objects that intersect the slick, or lie within 1 km of it (any direction), are ranked first and marked <strong>high</strong>.</li>
+      <li>Then vessels and static structures within 10 km whose bearing from the slick is within ±40° of the upwind direction are marked <strong>medium</strong>.</li>
+    </ol>
+    <p>The map stores one likely source and at most one alternate. If nothing qualifies, the candidate is labelled “No nearby source found”.</p>
+    <p>Until AIS is joined, vessels are labelled <strong>radar vessel (AIS not yet checked)</strong>. The wording “not broadcasting AIS” is not used until that match exists.</p>
+
+    <h2>Credits</h2>
+    <p>Contains modified Copernicus Sentinel data (Sentinel-1 and Sentinel-2). Sentinel-2 scenes are from the Element84 Earth Search STAC collection <code>sentinel-2-l2a</code>. Wind is from ECMWF ERA5 (Copernicus Climate Data Store) and, where noted, the model wind shipped with the Sentinel-1 OCN product. Basemap fallback: Esri World Imagery. Static structures use a local persistence layer and, where cited in earlier work, Global Fishing Watch information.</p>
+  </main>
+</body>
+</html>

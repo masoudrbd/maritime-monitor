@@ -1,0 +1,203 @@
+"""Maritime Environmental Monitor v2 pipeline CLI.
+
+  python -m maritime_monitor.v2.run discover            # list new / due passes (no login needed)
+  python -m maritime_monitor.v2.run process [--pass-id ID] [--max-passes N]
+  python -m maritime_monitor.v2.run deploy  [--target test|production] [--apply]
+  python -m maritime_monitor.v2.run notify  [--dry-run]
+
+process writes <site>/data/<pass_id>/ (viewer files + index_entry.json) and updates
+state/v2/passes.json. Large rasters stay in the work dir and are deleted after each pass
+(unless --keep-rasters), so a GitHub runner's disk is enough.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+import traceback
+from pathlib import Path
+
+from . import discovery, state
+from .settings import mask_path, parse_pass_id, parse_utc, paths, pipeline_cfg, utc_now_iso
+
+
+def _pass_record(pid: str, st: dict) -> dict:
+    """Pass description for a pass id given by hand (times from state or recomputed after the read)."""
+    info = parse_pass_id(pid)
+    rec = st["passes"].get(pid, {})
+    d = {"pass_id": pid, "date_rome": f"{pid[:4]}-{pid[4:6]}-{pid[6:8]}", "orbit": info["orbit"],
+         "direction": info["direction"], "platform": info["platform"], "slices": []}
+    if rec.get("t_mid_utc"):
+        d["t_mid_utc"] = rec["t_mid_utc"]
+    return d
+
+
+def sigma0(d: dict, backend: str) -> Path:
+    P = paths().ensure()
+    tif = P.sigma0_tif(d["pass_id"])
+    if tif.exists() and (P.logs / f"step2a_report_{d['pass_id']}.json").exists():
+        print(f"[sigma0] reuse {tif.name}")
+        return tif
+    if backend == "openeo":
+        from . import s1_openeo
+
+        return s1_openeo.fetch_pass(d["pass_id"], d["t_start_utc"], d["t_end_utc"],
+                                    f"R{d['orbit']:03d}_{'ASC' if d['direction'] == 'ASCENDING' else 'DES'}")
+    from . import s1_cog_read
+
+    rc = s1_cog_read.main(["--date", d["date_rome"], "--orbit", str(d["orbit"]), "--direction", d["direction"],
+                           "--pass-id", d["pass_id"], "--skip-quicklook"])
+    if rc != 0 or not tif.exists():
+        raise RuntimeError("sigma0 read failed")
+    return tif
+
+
+def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical: bool = False) -> dict:
+    from . import attribution, optical_s2, slicks, vessels_run, web_radar, wind_era5
+    from .index_build import build_entry
+
+    pid = d["pass_id"]
+    P = paths().ensure()
+    dest = P.pass_out(pid)
+    dest.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    tif = sigma0(d, backend)
+    rep = json.loads((P.logs / f"step2a_report_{pid}.json").read_text())
+    ids = [s["product_id"] for s in rep.get("transfer", {}).get("slices", [])]
+    if ids:
+        d.update(discovery.pass_times(ids))
+    t_mid = d["t_mid_utc"]
+    print(f"[{pid}] t_mid {t_mid}Z, sea {rep['grid']['sea_area_km2']} km2, geoid {rep.get('geoid_corrected')}")
+
+    files = [Path(f) for f in os.environ.get("MM_ERA5_FILES", "").split(os.pathsep) if f]
+    if not files:
+        files = wind_era5.fetch_era5(pid, parse_utc(t_mid))
+    era5 = wind_era5.load_era5(files) if files else None
+    res = slicks.run_gates(pid, t_mid, era5)
+    n_c = sum(1 for r in res["rows"] if slicks.is_c_candidate(r))
+    print(f"[{pid}] gates: model {res['model_src']}, {len(res['rows'])} objects, {n_c} C candidates")
+
+    vinfo = vessels_run.detect(pid)
+    vrep = vessels_run.static_filter(pid, dest)
+    print(f"[{pid}] vessels: {vinfo.get('n_detections')} detections; filter {json.dumps(vrep.get('counts', vrep))[:200]}")
+
+    geoms = web_radar.load_mask_geoms(mask_path("exclusion_core_geojson"), mask_path("exclusion_buffer200_geojson"))
+    rmeta = web_radar.build_radar(pid, tif, dest, geoms)
+    b = rmeta["bounds"]
+    bounds = (b["west"], b["south"], b["east"], b["north"])
+    web_radar.build_wind(pid, P.wind / f"{pid}_wind400.npz", dest, bounds)
+    slicks.export_gate_c(pid, dest)
+    summ = attribution.attribute_pass(dest, mask_path("static_structures_viewer_geojson"), slicks.low_model_wind)
+
+    if pipeline_cfg().get("optical", {}).get("enabled", True) and not skip_optical:
+        vw, _, _, _ = web_radar.valid_wgs_and_utm(tif)
+        pad = optical_s2.FOOTPRINT_PAD_DEG
+        aoi = [round(vw[0], 4) - pad, round(vw[1], 4) - pad, round(vw[2], 4) + pad, round(vw[3], 4) + pad]
+        try:
+            optical_s2.process_pass(pid, t_mid, P.site_data, overwrite=True, aoi=aoi)
+        except Exception as e:  # optical is a backdrop only; never block the pass
+            print(f"[{pid}] optical skipped: {type(e).__name__}: {e}")
+
+    entry = build_entry(pid, t_mid, dest, res["model_src"])
+    (dest / "index_entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1))
+    if not keep_rasters:
+        for p in (tif, P.raw_grd / pid):
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists():
+                p.unlink()
+    return {"pass_id": pid, "t_mid_utc": t_mid, "model_src": res["model_src"], "counts": entry["counts"],
+            "attribution": {k: v for k, v in summ.items() if k in ("n", "by_level")}, "elapsed_s": round(time.time() - t0, 1)}
+
+
+def cmd_discover(a) -> int:
+    st = state.load()
+    found = discovery.discover(lookback_days=a.lookback_days)
+    todo = state.todo(st, found)
+    print(json.dumps({"discovered": [d["pass_id"] for d in found], "todo": [d["pass_id"] for d in todo]}, indent=1))
+    if a.out:
+        Path(a.out).write_text(json.dumps(todo, indent=1))
+    return 0
+
+
+def cmd_process(a) -> int:
+    cfg = pipeline_cfg()
+    backend = a.backend or cfg["sigma0"]["backend"]
+    max_n = a.max_passes or int(cfg["limits"]["max_passes_per_run"])
+    budget_s = 60 * float(a.budget_minutes or cfg["limits"]["job_budget_minutes"])
+    st = state.load()
+    if a.pass_id:
+        todo = [_pass_record(p, st) for p in a.pass_id]
+    else:
+        todo = state.todo(st, discovery.discover(lookback_days=a.lookback_days))
+    todo = todo[:max_n]
+    if backend == "openeo":
+        from .s1_openeo import budget_check
+
+        budget_check(len(todo))
+    t_start = time.time()
+    done = []
+    for d in todo:
+        elapsed = time.time() - t_start
+        if done and elapsed + 1.2 * max(x["elapsed_s"] for x in done) > budget_s:
+            print(f"time budget reached; leaving {d['pass_id']} for the next run")
+            break
+        try:
+            r = process_one(d, backend, keep_rasters=a.keep_rasters, skip_optical=a.skip_optical)
+            status = "published" if r["model_src"] == "ERA5" else "era5_pending"
+            rec = st["passes"].get(d["pass_id"], {})
+            state.mark(st, d["pass_id"], status, t_mid_utc=r["t_mid_utc"], model_src=r["model_src"],
+                       counts=r["counts"], attempts=rec.get("attempts", 0) + 1, processed_utc=utc_now_iso())
+            done.append(r)
+        except Exception as e:
+            traceback.print_exc()
+            rec = st["passes"].get(d["pass_id"], {})
+            state.mark(st, d["pass_id"], "failed", t_mid_utc=d.get("t_mid_utc"), error=f"{type(e).__name__}: {e}"[:300],
+                       attempts=rec.get("attempts", 0) + 1)
+        if not a.no_state:
+            state.save(st)
+    print(json.dumps({"processed": done}, indent=1))
+    return 0 if done or not todo else 1
+
+
+def cmd_deploy(a) -> int:
+    from . import deploy_sftp
+
+    argv = ["--target", a.target] + (["--apply"] if a.apply else []) + (["--with-viewer"] if a.with_viewer else [])
+    for p in a.pass_id or []:
+        argv += ["--pass-id", p]
+    return deploy_sftp.main(argv)
+
+
+def cmd_notify(a) -> int:
+    from . import notify
+
+    site = paths().site_data
+    entries = [json.loads(p.read_text()) for p in sorted(site.glob("*/index_entry.json"))]
+    notify.notify(entries, dry_run=a.dry_run)
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="maritime_monitor.v2.run")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("discover"); p.add_argument("--lookback-days", type=int); p.add_argument("--out")
+    p = sub.add_parser("process")
+    p.add_argument("--pass-id", action="append"); p.add_argument("--max-passes", type=int)
+    p.add_argument("--backend", choices=["cdse_cog", "openeo"]); p.add_argument("--lookback-days", type=int)
+    p.add_argument("--budget-minutes", type=float); p.add_argument("--keep-rasters", action="store_true")
+    p.add_argument("--skip-optical", action="store_true"); p.add_argument("--no-state", action="store_true")
+    p = sub.add_parser("deploy")
+    p.add_argument("--target", choices=["test", "production"], default="test")
+    p.add_argument("--apply", action="store_true"); p.add_argument("--with-viewer", action="store_true")
+    p.add_argument("--pass-id", action="append")
+    p = sub.add_parser("notify"); p.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    return {"discover": cmd_discover, "process": cmd_process, "deploy": cmd_deploy, "notify": cmd_notify}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

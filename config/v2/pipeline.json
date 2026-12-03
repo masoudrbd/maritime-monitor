@@ -1,0 +1,63 @@
+{
+ "_doc": "Run settings for the automated pipeline. Secrets never go here; they come from environment variables (GitHub Actions secrets).",
+ "discovery": {
+  "stac_url": "https://stac.dataspace.copernicus.eu/v1/search",
+  "collection": "sentinel-1-grd",
+  "lookback_days": 10,
+  "min_sea_km2_per_slice": 5.0
+ },
+ "sigma0": {
+  "backend": "cdse_cog",
+  "_backend_doc": "cdse_cog = free HTTP range reads of the CDSE COG GRD products (the method used for all 40 published passes; needs CDSE_USER/CDSE_PASSWORD, 0 openEO credits). openeo = CDSE openEO sar_backscatter batch jobs (~35 credits per pass; needs MM_ALLOW_OPENEO=1 and the budget below).",
+  "openeo": {
+   "est_credits_per_pass": 35,
+   "max_credits_per_run": 40,
+   "max_tile_km": 150
+  }
+ },
+ "limits": {
+  "max_passes_per_run": 1,
+  "job_budget_minutes": 300
+ },
+ "era5": {
+  "dataset": "reanalysis-era5-single-levels",
+  "area_nswe": [
+   28.5,
+   53.0,
+   23.5,
+   59.5
+  ],
+  "history_hours": 12,
+  "wait_minutes": 25,
+  "retry_after_days": 6,
+  "max_retry_days": 21
+ },
+ "slicks": {
+  "gate": "C",
+  "min_area_km2": 1.0,
+  "min_contrast_db": 4.0,
+  "min_nesz_margin_db": 0.0,
+  "min_assessable_frac": 0.5,
+  "k_seed_db": 3
+ },
+ "vessels": {
+  "tile_core_px": 2048,
+  "tile_margin_px": 150,
+  "workers": 0
+ },
+ "optical": {
+  "enabled": true
+ },
+ "deploy": {
+  "default_remote": "/maritime-monitor-test",
+  "production_remote": "/maritime-monitor",
+  "upload_last": [
+   "data/index.json",
+   "index.html"
+  ]
+ },
+ "notify": {
+  "enabled": false,
+  "min_slicks": 1
+ }
+}

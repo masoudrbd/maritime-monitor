@@ -114,7 +114,7 @@ def test_low_wind_marks_unreliable_and_skips_alerts() -> None:
         "low_wind_unreliable_count": 3,
         "ship_count": 10,
         "ais_matched": 0,
-        "dark_vessel_candidates": 0,
+        "ais_unmatched_vessels": 0,
         "ais_only_count": 0,
         "wind_summary": "1.8 m/s",
         "ais": {"note": "none"},

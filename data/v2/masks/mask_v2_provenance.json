@@ -1,0 +1,91 @@
+{
+  "title": "Maritime Environmental Monitor \u2014 expanded land mask v2",
+  "study_name": "hormuz_r57_r166_expanded",
+  "created_rome": "2026-11-26 11:32:28 CET (Europe/Rome)",
+  "elapsed_sec": 101.6,
+  "processing_bbox_wgs84": [
+    53.85,
+    24.09,
+    58.49,
+    27.78
+  ],
+  "clip_bbox_wgs84": [
+    53.6,
+    23.84,
+    58.74,
+    28.03
+  ],
+  "crs": "EPSG:32640",
+  "resolution_m": 20.0,
+  "parameters": {
+    "coast_strip_m": 2000.0,
+    "intertidal_occurrence": "0 < occ < 90",
+    "buffer_m": 200.0,
+    "all_touched": false
+  },
+  "sources": {
+    "osm_land_polygons": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/mask_sources/land-polygons-split-4326.zip",
+    "jrc_gsw_occurrence": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/mask_sources/occurrence_50E_30Nv1_4_2021.tif",
+    "intertidal_pixels_in_strip": 2681741,
+    "mangrove_counts": {
+      "persian_gulf_geojson_osm": 11,
+      "persian_gulf_geojson_worldcover": 845,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N24E054_Map_px": 2214082,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N24E054_Map_polys": 2942,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N24E057_Map_px": 240426,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N24E057_Map_polys": 194,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N27E054_Map_px": 201566,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N27E054_Map_polys": 323,
+      "wc_tile_ESA_WorldCover_10m_2021_v200_N27E057_Map_px": 0
+    }
+  },
+  "rasters": {
+    "core_20m": {
+      "path": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/masks/landmask_core_20m.tif",
+      "bytes": 1867405,
+      "width": 23587,
+      "height": 20592,
+      "transform": [
+        20.0,
+        0.0,
+        179720.0,
+        0.0,
+        -20.0,
+        3076820.0
+      ],
+      "crs": "EPSG:32640",
+      "utm_grid_total_km2": 194281.4,
+      "utm_grid_excluded_km2": 102056.8,
+      "utm_grid_sea_km2": 92224.6,
+      "proc_bbox_total_km2": 189941.9,
+      "proc_bbox_excluded_km2": 98960.72,
+      "proc_bbox_sea_km2": 90981.19,
+      "proc_bbox_sea_px": 227452966,
+      "proc_bbox_excluded_px": 247401790
+    },
+    "buffer200_20m": {
+      "path": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/masks/landmask_buffer200_20m.tif",
+      "bytes": 1683916,
+      "width": 23587,
+      "height": 20592,
+      "transform": [
+        20.0,
+        0.0,
+        179720.0,
+        0.0,
+        -20.0,
+        3076820.0
+      ],
+      "crs": "EPSG:32640",
+      "utm_grid_total_km2": 194281.4,
+      "utm_grid_excluded_km2": 103207.37,
+      "utm_grid_sea_km2": 91074.03,
+      "proc_bbox_total_km2": 189941.9,
+      "proc_bbox_excluded_km2": 100105.3,
+      "proc_bbox_sea_km2": 89836.61,
+      "proc_bbox_sea_px": 224591517,
+      "proc_bbox_excluded_px": 250263239
+    }
+  },
+  "quicklook_png": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/logs/landmask_expanded.png"
+}

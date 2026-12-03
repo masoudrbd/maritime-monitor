@@ -15,3 +15,12 @@ state/ais_cache.jsonl
 # Keep pass-window recordings (data/ais/<pass_id>/*.jsonl.gz) in git when present.
 
 data/ais/live_capture_*/
+
+# v2 pipeline
+work/
+*.sftp.env
+.sftp.env
+.cdsapirc
+.DS_Store
+!data/v2/masks/*.tif
+!viewer/**/*.png

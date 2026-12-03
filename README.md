@@ -76,7 +76,7 @@ PYTHONPATH=src python tests/test_detectors_and_pipeline.py
 
 ### Phone Alerts, AIS & Optional WordPress
 - **ntfy.sh**: Install the **ntfy** app (iOS/Android), subscribe to a private random topic, and set `NTFY_TOPIC`.
-- **AISStream.io**: Free WebSocket key at [aisstream.io](https://aisstream.io/) -> `AISSTREAM_API_KEY`. (Use `scripts/ais_collector.py` on an always-on device for exact pass-time dark-vessel matching, since AISStream has no history replay.)
+- **AISStream.io**: Free WebSocket key at [aisstream.io](https://aisstream.io/) -> `AISSTREAM_API_KEY`. (Use `scripts/ais_collector.py` on an always-on device for exact pass-time AIS matching (radar vessels not broadcasting AIS), since AISStream has no history replay.)
 - **Global Fishing Watch**: Free non-commercial token at [globalfishingwatch.org/our-apis](https://globalfishingwatch.org/our-apis/) -> `GFW_API_TOKEN` (~5-day lag).
 - **WordPress (`masoudbanafsheh.com`)**: WP Application Password (`WP_URL`, `WP_USER`, `WP_APP_PASSWORD`) or IONOS SFTP (`SFTP_HOST`, `SFTP_USER`, `SFTP_PASS`, `SFTP_REMOTE_DIR=/public/wp-content/uploads/maritime-monitor`).
 
@@ -156,6 +156,60 @@ Each processed pass writes a stable public layout under `output/` for a companio
 The schema is documented in [`docs/data_schema.md`](docs/data_schema.md).
 
 The cartographic `quicklook.png` uses a grey σ⁰ VV backdrop, shaded land, only high/medium slicks as filled polygons with small numeric IDs, a side table (ID, area, confidence, local wind, nearest ship), AIS-coloured ship markers, a scale bar, north arrow, lat/lon grid, and a prominent low-wind banner when wind is below 3 m/s. If the SAR raster is not on disk, the map degrades to a land/ocean fallback.
+
+## v2 pipeline in GitHub Actions (`.github/workflows/pipeline_v2.yml`)
+
+This is the pipeline behind the current viewer. It runs on a GitHub-hosted runner only; no box or local machine is needed.
+It reports observations only: possible slicks (radar dark features, not confirmed oil), radar vessel detections
+("AIS not yet checked"), and wind/optical context.
+
+| Step | Module (`src/maritime_monitor/v2/`) | Notes |
+|---|---|---|
+| Discover new passes | `discovery.py`, `state.py` | Free CDSE STAC search, orbits R057 ASC and R166 DES over the full processing box. State in `state/v2/passes.json` (seeded with the 40 published passes). |
+| sigma0 VV+VH, 20 m EPSG:32640 | `s1_cog_read.py` (default) / `s1_openeo.py` (optional) | Default is the free CDSE COG partial read (HTTP range requests on sea blocks only, ~1.1 GB per pass). It is the same method as all published passes. It uses calibration LUTs, thermal noise removal and geoid-corrected GCP geocoding onto the common orbit grid. openEO is off unless `MM_ALLOW_OPENEO=1`, with a credit guard (`config/v2/pipeline.json` → `sigma0.openeo`). |
+| Wind | `wind_era5.py` | ERA5 single levels from the CDS (key from a secret). ERA5 lags by ~5 days. Until it arrives, the pass is published with the radar-only gate (`model_src = radar_only_ERA5_pending`, `wind_flag = ERA5_not_yet_available`) and re-run after `retry_after_days`. |
+| Slicks | `slick_core.py`, `slicks.py`, `cmod5n.py` | v2 multiscale detector, hybrid gate C. Official rule: area ≥ 1 km², contrast ≥ 4 dB, NESZ margin ≥ 0, assessable fraction ≥ 0.5. Adds the `low_model_wind` flag. |
+| Radar vessels | `vessels_run.py`, `vessels_v3a.py`, `vessels_v3b.py`, `static_filter.py` | Gamma CFAR, PFA 1e-6, tiled 2048 px + 150 px margin. Detections within 100 m of `static_structures_v1` are removed. |
+| Possible source | `attribution.py` | Strict rule: ≤ 1 km = high; ≤ 10 km and ±40° upwind = medium. |
+| Viewer layers | `web_radar.py`, `optical_s2.py`, `index_build.py` | Radar overlay (EPSG:3857 webp), footprint, `wind_era5.json`, Sentinel-2 L2A mosaic from Earth Search, and the `index.json` entry. |
+| Deploy | `deploy_sftp.py` | Separate job. Uploads new pass folders first, then `data/index.json`, then `index.html` (new `?v=` cache tag) last. Default target is `/maritime-monitor-test`. Production needs `deploy_target=production` on a manual run. Remote files touched are backed up as an artifact; nothing is deleted and `.htaccess` is never touched. |
+| Notify | `notify.py` | ntfy stub, disabled in `config/v2/pipeline.json` (`notify.enabled=false`). Email to subscribers comes later. |
+
+Run locally (no secrets printed; the work directory holds large rasters and is git-ignored):
+
+```bash
+pip install -r requirements-v2.txt
+export PYTHONPATH=src MM_WORK_DIR=$PWD/work MM_SITE_DIR=$PWD/work/site
+python -m maritime_monitor.v2.run discover
+python -m maritime_monitor.v2.run process --pass-id 20261120_S1C_R166_DES --keep-rasters
+python -m maritime_monitor.v2.deploy_sftp --target test          # dry run; add --apply to upload
+python -m pytest -q tests/v2
+```
+
+### Secrets (Settings → Secrets and variables → Actions). Names only, never commit values
+
+| Secret | Used by | Required |
+|---|---|---|
+| `CDSE_USER`, `CDSE_PASSWORD` | sigma0 COG read (CDSE login for the S3/HTTPS asset range reads); openEO backend | yes |
+| `CDSAPI_KEY` | ERA5 from the Copernicus Climate Data Store | yes (without it, every pass uses the radar-only fallback) |
+| `CDSAPI_URL` | CDS endpoint, default `https://cds.climate.copernicus.eu/api` | no |
+| `SFTP_HOST`, `SFTP_PORT`, `SFTP_USER`, `SFTP_PASS` | deploy job | yes for deploy |
+| `SFTP_HOST_KEY` | pins the server key (`ssh-ed25519 AAAA…` line) | recommended |
+| `NTFY_TOPIC` (+ optional `NTFY_SERVER`, `NTFY_TOKEN`) | notify job | only when notifications are enabled |
+
+Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`.
+Create two environments, `test` and `production`, and add a required reviewer on `production`.
+
+In a public repository, secrets stay encrypted. They are not passed to workflows started from forks, and GitHub masks them in logs.
+Do not add `pull_request_target` triggers. Keep `workflow_dispatch` restricted to collaborators (the default).
+
+### Runner limits (design)
+
+- **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and `max_passes_per_run` (1) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–25 min.
+- **Disk.** One pass needs ~1.6 GB of sigma0 plus ~1 GB of scratch. The rasters are deleted after each pass; only viewer files (~5–10 MB per pass) move on as an artifact.
+- **RAM.** The COG read uses disk-backed arrays (`MM_LOWMEM`, on by default). Peak measured ~6.2 GB with 4 read threads; use `MM_READ_WORKERS=2` on 7 GB private runners. Vessel tiles use about 2 GB per worker (`MM_VESSEL_WORKERS`, default 2). Public-repo runners (4 vCPU / 16 GB) have headroom.
+
+Attributions: Copernicus Sentinel-1/-2 data (ESA, processed); ERA5 (Hersbach et al., C3S/ECMWF); land/sea masks and static structures from the project's own processing.
 
 ## 4. Free-Tier Budget & Limitations
 
