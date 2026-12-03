@@ -59,5 +59,15 @@
  "notify": {
   "enabled": false,
   "min_slicks": 1
+ },
+ "ais": {
+  "enabled": false,
+  "provider": "recorded_aisstream",
+  "_providers": "recorded_aisstream | vesselfinder (stub) | marinetraffic (stub); key from secret AIS_API_KEY",
+  "dist_gate_m": 1000,
+  "max_gap_min": 10,
+  "time_window_min": 30,
+  "min_positions": 20,
+  "recordings_dir": "data/ais"
  }
 }

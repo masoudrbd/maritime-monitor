@@ -82,6 +82,11 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
 
     vinfo = vessels_run.detect(pid)
     vrep = vessels_run.static_filter(pid, dest)
+    from . import ais_match
+    from .settings import study_area
+
+    arep = ais_match.annotate_pass(dest / "vessels_v3b.geojson", t_mid, tuple(study_area()["processing_bbox"]))
+    print(f"[{pid}] AIS: {arep}")
     print(f"[{pid}] vessels: {vinfo.get('n_detections')} detections; filter {json.dumps(vrep.get('counts', vrep))[:200]}")
 
     geoms = web_radar.load_mask_geoms(mask_path("exclusion_core_geojson"), mask_path("exclusion_buffer200_geojson"))

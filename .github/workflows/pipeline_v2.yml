@@ -89,6 +89,7 @@ jobs:
           CDSE_PASSWORD: ${{ secrets.CDSE_PASSWORD }}
           CDSAPI_URL: ${{ secrets.CDSAPI_URL }}
           CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+          AIS_API_KEY: ${{ secrets.AIS_API_KEY }}   # optional; AIS matching is off unless enabled in config/v2/pipeline.json
           MM_ALLOW_OPENEO: ${{ (inputs.backend == 'openeo' && vars.MM_ALLOW_OPENEO == '1') && '1' || '0' }}
           PASS_ID: ${{ inputs.pass_id }}
           MAX_PASSES: ${{ inputs.max_passes || '1' }}

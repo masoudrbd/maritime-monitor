@@ -170,6 +170,7 @@ It reports observations only: possible slicks (radar dark features, not confirme
 | Wind | `wind_era5.py` | ERA5 single levels from the CDS (key from a secret). ERA5 lags by ~5 days. Until it arrives, the pass is published with the radar-only gate (`model_src = radar_only_ERA5_pending`, `wind_flag = ERA5_not_yet_available`) and re-run after `retry_after_days`. |
 | Slicks | `slick_core.py`, `slicks.py`, `cmod5n.py` | v2 multiscale detector, hybrid gate C. Official rule: area ≥ 1 km², contrast ≥ 4 dB, NESZ margin ≥ 0, assessable fraction ≥ 0.5. Adds the `low_model_wind` flag. |
 | Radar vessels | `vessels_run.py`, `vessels_v3a.py`, `vessels_v3b.py`, `static_filter.py` | Gamma CFAR, PFA 1e-6, tiled 2048 px + 150 px margin. Detections within 100 m of `static_structures_v1` are removed. |
+| AIS matching (off by default) | `ais_match.py` | Works with any provider through adapters: `recorded_aisstream` (reference; reads the pass-window recordings in `data/ais/`), plus `vesselfinder` and `marinetraffic` stubs (key from `AIS_API_KEY`). Positions are interpolated to acquisition time per MMSI (linear, or dead reckoning within 10 min). Matching is one-to-one, nearest first, within 1 km. When AIS is off, every vessel gets `ais: {}` and the label "AIS not yet checked". |
 | Possible source | `attribution.py` | Strict rule: ≤ 1 km = high; ≤ 10 km and ±40° upwind = medium. |
 | Viewer layers | `web_radar.py`, `optical_s2.py`, `index_build.py` | Radar overlay (EPSG:3857 webp), footprint, `wind_era5.json`, Sentinel-2 L2A mosaic from Earth Search, and the `index.json` entry. |
 | Deploy | `deploy_sftp.py` | Separate job. Uploads new pass folders first, then `data/index.json`, then `index.html` (new `?v=` cache tag) last. Default target is `/maritime-monitor-test`. Production needs `deploy_target=production` on a manual run. Remote files touched are backed up as an artifact; nothing is deleted and `.htaccess` is never touched. |
@@ -195,6 +196,8 @@ python -m pytest -q tests/v2
 | `CDSAPI_URL` | CDS endpoint, default `https://cds.climate.copernicus.eu/api` | no |
 | `SFTP_HOST`, `SFTP_PORT`, `SFTP_USER`, `SFTP_PASS` | deploy job | yes for deploy |
 | `SFTP_HOST_KEY` | pins the server key (`ssh-ed25519 AAAA…` line) | recommended |
+| `AIS_API_KEY` | AIS provider adapter (vesselfinder / marinetraffic), when AIS matching is enabled | no |
+| `AISSTREAM_API_KEY` | pass-window recorder (`ais_record.yml`, zone `mem_v2_footprints` = full R057/R166 box) | only for recording |
 | `NTFY_TOPIC` (+ optional `NTFY_SERVER`, `NTFY_TOKEN`) | notify job | only when notifications are enabled |
 
 Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`.

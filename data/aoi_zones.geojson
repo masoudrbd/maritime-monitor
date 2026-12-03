@@ -66,6 +66,19 @@
         "type": "Polygon",
         "coordinates": [[[48.00, 23.90], [57.40, 23.90], [57.40, 30.30], [48.00, 30.30], [48.00, 23.90]]]
       }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "mem_v2_footprints",
+        "name": "v2 processing box (full R057 ASC / R166 DES footprints)",
+        "description": "Same box as config/v2/study_area.json processing_bbox; the AIS recorder uses it so recordings cover every v2 pass footprint",
+        "bbox": [53.85, 24.09, 58.49, 27.78]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[53.85, 24.09], [58.49, 24.09], [58.49, 27.78], [53.85, 27.78], [53.85, 24.09]]]
+      }
     }
   ]
 }
