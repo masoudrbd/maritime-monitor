@@ -10,18 +10,37 @@ WF = (REPO / ".github/workflows/pipeline_v2.yml").read_text()
 FOCUS = "20261126_S1D_R166_DES"
 
 
-def test_dispatch_form_has_at_most_ten_inputs_and_rehearsal_defaults_on():
-    import yaml
+def _dispatch_inputs(text: str) -> dict[str, str]:
+    """input name -> raw default text. No PyYAML: CI does not install it."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "workflow_dispatch:")
+    found: dict[str, str] = {}
+    current = None
+    in_inputs = False
+    for line in lines[start + 1:]:
+        if line.startswith("permissions:") or (line and not line.startswith((" ", "#"))):
+            break
+        if line.strip() == "inputs:":
+            in_inputs = True
+            continue
+        if not in_inputs:
+            continue
+        if line.startswith("      ") and not line.startswith("        ") and line.rstrip().endswith(":"):
+            current = line.strip()[:-1]
+            found[current] = ""
+        elif current and "default:" in line:
+            found[current] = line.split("default:", 1)[1].strip().strip("'\"")
+    return found
 
-    doc = yaml.safe_load(WF)
-    on = doc.get("on") or doc.get(True)
-    inputs = on["workflow_dispatch"]["inputs"]
+
+def test_dispatch_form_has_at_most_ten_inputs_and_rehearsal_defaults_on():
+    inputs = _dispatch_inputs(WF)
     assert len(inputs) <= 10
     assert list(inputs) == [
         "pass_id", "max_passes", "backend", "deploy_target", "dry_run", "rehearsal",
         "rehearsal_clock", "test_email", "use_openeo", "alerts",
     ]
-    assert inputs["rehearsal"]["default"] is True
+    assert inputs["rehearsal"] == "true"
     assert "since_days" not in inputs and "simulate_now" not in inputs
     assert "inputs.since_days" not in WF and "inputs.simulate_now" not in WF
 
