@@ -27,6 +27,42 @@ def concurrency_group(event_name: str, rehearsal: bool) -> str:
     return REHEARSAL_GROUP if is_rehearsal(event_name, rehearsal) else PRODUCTION_GROUP
 
 
+def parse_rehearsal_clock(text: str | None) -> tuple[int | None, str]:
+    """Split one form field into (since_days, simulate_now).
+
+    Empty means "caller default" for the window and the real clock for the time.
+    ``since=21;now=2026-12-06T02:15:00Z`` sets both. Either key may be omitted.
+    """
+    from .settings import parse_utc
+
+    raw = (text or "").strip()
+    if not raw:
+        return None, ""
+    since: int | None = None
+    now = ""
+    seen: set[str] = set()
+    for part in raw.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" not in part:
+            raise ValueError(f"rehearsal_clock entry {part!r} must look like since=21 or now=2026-12-06T02:15:00Z")
+        key, value = (p.strip() for p in part.split("=", 1))
+        if key in seen:
+            raise ValueError(f"rehearsal_clock repeats {key}")
+        seen.add(key)
+        if key == "since":
+            if not value.isdigit() or int(value) < 1:
+                raise ValueError("rehearsal_clock since must be a positive number of days")
+            since = int(value)
+        elif key == "now":
+            parse_utc(value)
+            now = value
+        else:
+            raise ValueError(f"rehearsal_clock unknown key {key!r} (use since and now)")
+    return since, now
+
+
 def choose_backend(requested: str, *, rehearsal: bool, use_openeo: bool) -> tuple[str, str | None]:
     """Scheduled runs keep the requested backend. A rehearsal uses openEO only when asked."""
     if not rehearsal:

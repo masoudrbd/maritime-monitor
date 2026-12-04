@@ -10,6 +10,37 @@ WF = (REPO / ".github/workflows/pipeline_v2.yml").read_text()
 FOCUS = "20261126_S1D_R166_DES"
 
 
+def test_dispatch_form_has_at_most_ten_inputs_and_rehearsal_defaults_on():
+    import yaml
+
+    doc = yaml.safe_load(WF)
+    on = doc.get("on") or doc.get(True)
+    inputs = on["workflow_dispatch"]["inputs"]
+    assert len(inputs) <= 10
+    assert list(inputs) == [
+        "pass_id", "max_passes", "backend", "deploy_target", "dry_run", "rehearsal",
+        "rehearsal_clock", "test_email", "use_openeo", "alerts",
+    ]
+    assert inputs["rehearsal"]["default"] is True
+    assert "since_days" not in inputs and "simulate_now" not in inputs
+    assert "inputs.since_days" not in WF and "inputs.simulate_now" not in WF
+
+
+def test_rehearsal_clock_string_sets_the_window_and_the_pretend_time():
+    assert rehearsal.parse_rehearsal_clock("") == (None, "")
+    assert rehearsal.parse_rehearsal_clock("  ") == (None, "")
+    assert rehearsal.parse_rehearsal_clock("since=12") == (12, "")
+    assert rehearsal.parse_rehearsal_clock("now=2026-12-06T02:15:00Z") == (None, "2026-12-06T02:15:00Z")
+    assert rehearsal.parse_rehearsal_clock("since=21;now=2026-12-06T02:15:00Z") == (21, "2026-12-06T02:15:00Z")
+    assert rehearsal.parse_rehearsal_clock("now=2026-12-06T02:15:00Z;since=21") == (21, "2026-12-06T02:15:00Z")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("days=21")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("since=0")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("now=not-a-date")
+
+
 def test_cron_is_unchanged_and_rehearsal_is_a_separate_group():
     assert 'cron: "30 4 * * *"' in WF
     assert 'cron: "30 16 * * *"' in WF
