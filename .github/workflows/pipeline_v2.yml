@@ -233,6 +233,11 @@ jobs:
           name: index-before
           path: ${{ runner.temp }}
         continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-data
+          path: ${{ env.MM_SITE_DIR }}/data
+        continue-on-error: true
       - name: Send alerts for new passes
         env:
           PYTHONPATH: src
@@ -246,7 +251,7 @@ jobs:
           if [ ! -s "$RUNNER_TEMP/index_before.json" ]; then
             echo "no baseline index; not alerting (never announce without a before/after comparison)"; exit 0
           fi
-          python -m maritime_monitor.v2.alerts run --before "$RUNNER_TEMP/index_before.json"
+          python -m maritime_monitor.v2.alerts run --before "$RUNNER_TEMP/index_before.json" --data-dir "$MM_SITE_DIR/data"
       - name: Commit alert log
         run: |
           if git diff --quiet -- state/v2/alerts_sent.json && [ -z "$(git ls-files --others --exclude-standard state/v2/alerts_sent.json)" ]; then
