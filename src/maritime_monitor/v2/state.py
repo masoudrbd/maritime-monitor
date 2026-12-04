@@ -3,6 +3,7 @@
 status:
   published      on the site with ERA5 wind (final)
   era5_pending   on the site with the radar-only wind gate; re-run after retry_after_utc
+                 (t_mid + retry_after_days, or now when era5_reason is queue_timeout)
   failed         last attempt failed; retried on the next run (up to max_attempts)
   skipped        not processable (e.g. no sea-contributing slice); never retried
 """
@@ -33,14 +34,25 @@ def save(state: dict, path: Path = STATE_FILE) -> None:
 
 def mark(state: dict, pid: str, status: str, **kw) -> dict:
     rec = state["passes"].setdefault(pid, {"attempts": 0})
+    era5_reason = kw.pop("era5_reason", None)
     rec.update(kw)
     rec["status"] = status
     rec["updated_utc"] = utc_now_iso()
     if status == "era5_pending":
-        days = int(pipeline_cfg()["era5"]["retry_after_days"])
-        rec["retry_after_utc"] = (parse_utc(kw.get("t_mid_utc") or rec["t_mid_utc"]) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if era5_reason:
+            rec["era5_reason"] = era5_reason
+        else:
+            rec.pop("era5_reason", None)
+        # A queue timeout means ERA5 may already be out; the next scheduled run should try again.
+        # A not-yet-released 400 (and any other failure) waits t_mid + retry_after_days.
+        if era5_reason == "queue_timeout":
+            rec["retry_after_utc"] = utc_now_iso()
+        else:
+            days = int(pipeline_cfg()["era5"]["retry_after_days"])
+            rec["retry_after_utc"] = (parse_utc(kw.get("t_mid_utc") or rec["t_mid_utc"]) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     else:
         rec.pop("retry_after_utc", None)
+        rec.pop("era5_reason", None)
     return rec
 
 
