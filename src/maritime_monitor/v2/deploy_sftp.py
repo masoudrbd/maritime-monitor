@@ -4,8 +4,13 @@ Order (so visitors never see a half-written pass):
   1. read remote data/index.json and index.html; back up those and any pass folder about to be replaced
   2. upload pass folders  data/<pass_id>/...
   3. upload data/index.json (merged)          <- the viewer only lists passes from here
-  4. upload index.html (new cache tag) last -- ONLY with with_viewer=True (--with-viewer). A data-only deploy
-     (the default, and what the workflow does) never touches index.html, css, js or vendor on the site.
+  4. upload index.html (new cache tag) last -- ONLY with with_viewer=True (--with-viewer) AND the explicit
+     opt-in MM_DEPLOY_VIEWER=1. A data-only deploy (the default, and what the workflow does for scheduled,
+     manual, catch-up and rehearsal runs) never touches index.html, app.js, config.js, js/, css or vendor.
+
+Rehearsal folder: config deploy.preview_remote, or env MM_PREVIEW_REMOTE (repo variable). MM_PREVIEW_REMOTE=skip
+skips the rehearsal upload with a log line. A missing preview folder is created as a data-only folder
+(data/<pass>/ and data/index.json, no viewer files).
 
 Safety:
   * default target is the test folder (/maritime-monitor-test); production needs target="production"
@@ -31,6 +36,8 @@ from .index_build import merge_index, release_tag, render_index_html
 from .settings import VIEWER_DIR, paths, pipeline_cfg
 
 SKIP_NAMES = {".htaccess", ".sftp.env", ".env", ".DS_Store", "index_entry.json"}
+SKIP_PREVIEW = {"skip", "none", "off", "-"}
+VIEWER_OPT_IN = "MM_DEPLOY_VIEWER"
 FORBIDDEN_REMOTES = {"", "/", ".", "~"}
 
 
@@ -59,14 +66,30 @@ def live_remote() -> str:
 
 
 def preview_remote() -> str:
-    """SFTP folder for a rehearsal. Public URL is wp-content/preview-mem2/maritime-monitor/."""
-    raw = pipeline_cfg()["deploy"].get("preview_remote") or "/preview-mem2/maritime-monitor"
+    """SFTP folder for a rehearsal. Public URL is wp-content/preview-mem2/maritime-monitor/.
+
+    Env MM_PREVIEW_REMOTE overrides the config. Returns "" when it says skip/none/off."""
+    raw = os.environ.get("MM_PREVIEW_REMOTE", "").strip() or pipeline_cfg()["deploy"].get("preview_remote") \
+        or "/preview-mem2/maritime-monitor"
+    if str(raw).strip().lower() in SKIP_PREVIEW:
+        return ""
     return "/" + str(raw).strip().strip("/")
+
+
+def viewer_allowed() -> bool:
+    """Viewer files (index.html, js, css, vendor) go up only with the explicit opt-in MM_DEPLOY_VIEWER=1."""
+    return os.environ.get(VIEWER_OPT_IN, "").strip() == "1"
+
+
+class DeploySkipped(RuntimeError):
+    pass
 
 
 def assert_rehearsal_remote(remote: str) -> str:
     """A rehearsal may upload only to the preview folder, never to the live map."""
     want = "/" + str(remote).strip().strip("/")
+    if want.strip("/") in FORBIDDEN_REMOTES:
+        raise DeployError("rehearsal refuses the site root")
     live = live_remote()
     if want == live or want.startswith(live + "/"):
         raise DeployError(f"rehearsal refuses the live path {live}")
@@ -78,7 +101,10 @@ def assert_rehearsal_remote(remote: str) -> str:
 
 def rehearsal_destination() -> tuple[str, str]:
     """(target, remote) for a rehearsal deploy. Target is never production."""
-    remote = assert_rehearsal_remote(preview_remote())
+    pr = preview_remote()
+    if not pr:
+        raise DeploySkipped("rehearsal upload skipped (MM_PREVIEW_REMOTE says skip); nothing written to the site")
+    remote = assert_rehearsal_remote(pr)
     resolved = resolve_remote("test", remote)
     if resolved == live_remote() or resolved.startswith(live_remote() + "/"):
         raise DeployError(f"rehearsal refuses the live path {live_remote()}")
@@ -210,12 +236,19 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
            dry_run: bool = True, with_viewer: bool = False, tag: str | None = None,
            backup_dir: Path | None = None, default_pass: str | None = None,
            rehearsal: bool = False) -> dict:
+    if with_viewer and not viewer_allowed():
+        raise DeployError(f"viewer upload refused: --with-viewer also needs {VIEWER_OPT_IN}=1 "
+                          "(the live viewer is maintained by hand; deploys are data only)")
     if rehearsal:
         target, remote = rehearsal_destination()
     else:
         remote = resolve_remote(target, remote)
     entries = [json.loads((site_dir / "data" / pid / "index_entry.json").read_text()) for pid in pass_ids]
     files = plan(site_dir, pass_ids, with_viewer)
+    if not with_viewer:
+        stray = [rel for _, rel in files if not rel.startswith("data/")]
+        if stray:
+            raise DeployError(f"data-only deploy would write outside data/: {stray[:3]}")
     tag = tag or release_tag()
     html_tpl = (VIEWER_DIR / "index.html").read_text(encoding="utf-8")
     report = {"target": target, "remote": remote, "dry_run": dry_run, "tag": tag,
@@ -223,6 +256,10 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
               "bytes": sum(p.stat().st_size for p, _ in files)}
     t, sftp = connect()
     try:
+        report["remote_folder_existed"] = _exists(sftp, remote)
+        if not report["remote_folder_existed"]:
+            print(f"note: {remote} does not exist on the server; it will be created as a data-only folder "
+                  f"(data/ only, no viewer files)" + (" -- plan only, nothing created" if dry_run else ""))
         old_index_txt = _get_text(sftp, f"{remote}/data/index.json")
         old_index = json.loads(old_index_txt) if old_index_txt else None
         new_index = merge_index(old_index, entries, default_pass)
@@ -273,7 +310,8 @@ def main(argv=None) -> int:
     ap.add_argument("--target", choices=["test", "production"], default="test")
     ap.add_argument("--remote", default=None, help="override remote folder (still guarded)")
     ap.add_argument("--apply", action="store_true", help="really upload (default is a dry run)")
-    ap.add_argument("--with-viewer", action="store_true", help="also upload viewer assets (css/js/vendor)")
+    ap.add_argument("--with-viewer", action="store_true",
+                    help="also upload viewer assets (index.html, css/js/vendor); needs MM_DEPLOY_VIEWER=1 as well")
     ap.add_argument("--tag", default=None)
     ap.add_argument("--rehearsal", action="store_true",
                     help="upload only to the preview folder; refuse the live path")
@@ -296,6 +334,10 @@ def main(argv=None) -> int:
             report["result"] = "PASS"
             report["detail"] = str(report.get("remote") or "")
         _write_report(a.report, report)
+    except DeploySkipped as e:
+        print(str(e))
+        _write_report(a.report, {"result": "SKIPPED", "detail": str(e)})
+        return 0
     except DeployError as e:
         print(f"deploy refused: {e}", file=sys.stderr)
         _write_report(a.report, {"result": "FAIL", "detail": str(e)})

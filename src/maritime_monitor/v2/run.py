@@ -134,7 +134,7 @@ def cmd_discover(a) -> int:
     st = state.load()
     now = _clock(a)
     found = discovery.discover(now=now, lookback_days=_lookback(a))
-    todo = state.todo(st, found, now=now)
+    todo = state.todo(st, found, now=now, catchup=a.catchup)
     print(json.dumps({"discovered": [d["pass_id"] for d in found], "todo": [d["pass_id"] for d in todo]}, indent=1))
     if a.out:
         Path(a.out).write_text(json.dumps(todo, indent=1))
@@ -157,15 +157,19 @@ def cmd_process(a) -> int:
     if a.pass_id:
         todo = [_pass_record(p, st) for p in a.pass_id]
     else:
-        todo = state.todo(st, discovery.discover(now=now, lookback_days=_lookback(a)), now=now)
+        todo = state.todo(st, discovery.discover(now=now, lookback_days=_lookback(a)), now=now, catchup=a.catchup)
     selected = [d["pass_id"] for d in todo]
     todo = todo[:max_n]
     if backend == "openeo":
         from .s1_openeo import budget_check
 
         budget_check(len(todo))
+    if a.catchup:
+        print(f"catch-up: {len(selected)} pass(es) to do in the last {_lookback(a)} days; "
+              f"this run takes up to {len(todo)}: {', '.join(d['pass_id'] for d in todo) or '-'}", flush=True)
     t_start = time.time()
     done = []
+    failed: list[str] = []
     for d in todo:
         elapsed = time.time() - t_start
         if done and elapsed + 1.2 * max(x["elapsed_s"] for x in done) > budget_s:
@@ -186,6 +190,7 @@ def cmd_process(a) -> int:
             rec = st["passes"].get(d["pass_id"], {})
             state.mark(st, d["pass_id"], "failed", now=now, t_mid_utc=d.get("t_mid_utc"),
                        error=f"{type(e).__name__}: {e}"[:300], attempts=rec.get("attempts", 0) + 1)
+            failed.append(d["pass_id"])
         if not a.no_state:
             state.save(st)
     print(json.dumps({"processed": done}, indent=1))
@@ -193,6 +198,12 @@ def cmd_process(a) -> int:
         from .rehearsal import FOCUS_PASS, process_report
 
         process_report(a.report, selected=selected, done=done, state=st, focus=FOCUS_PASS)
+    if a.catchup_report:
+        from .catchup import write_report
+
+        crep = write_report(a.catchup_report, todo=selected, done=done, failed=failed, lookback_days=_lookback(a),
+                            state=st, now=now)
+        print(f"catch-up: processed {len(done)}, failed {len(failed)}, passes left {crep['n_left']}", flush=True)
     return 0 if done or not todo else 1
 
 
@@ -210,6 +221,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("discover"); p.add_argument("--lookback-days", type=int); p.add_argument("--out")
     p.add_argument("--since-days", type=int); p.add_argument("--now", default=None)
+    p.add_argument("--catchup", action="store_true", help="manual catch-up: also re-run radar-only passes of any age")
     p = sub.add_parser("process")
     p.add_argument("--pass-id", action="append"); p.add_argument("--max-passes", type=int)
     p.add_argument("--backend", choices=["cdse_cog", "openeo"]); p.add_argument("--lookback-days", type=int)
@@ -217,6 +229,8 @@ def main(argv=None) -> int:
     p.add_argument("--budget-minutes", type=float); p.add_argument("--keep-rasters", action="store_true")
     p.add_argument("--skip-optical", action="store_true"); p.add_argument("--no-state", action="store_true")
     p.add_argument("--report", default=None)
+    p.add_argument("--catchup", action="store_true", help="manual catch-up: also re-run radar-only passes of any age")
+    p.add_argument("--catchup-report", default=None, help="write the catch-up progress JSON here")
     p = sub.add_parser("deploy")
     p.add_argument("--target", choices=["test", "production"], default="test")
     p.add_argument("--apply", action="store_true"); p.add_argument("--with-viewer", action="store_true")

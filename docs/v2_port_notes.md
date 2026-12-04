@@ -47,7 +47,7 @@ Last update: 2026-12-04 00:40 CET (Europe/Rome).
   the 40 old entries identical to the backup. New pass files all 200. State commit 8b63a74 (state/v2/passes.json, 41 passes).
 - Backup of TEST before the run: /workspace/backups/maritime-monitor-test_20261204_pre_actions_run (393 files, 170 MB);
   the run's deploy-backup artifact holds the remote index.json.
-- Note: the deploy job's `--with-viewer` is never used by the workflow; viewer updates stay manual.
+- Note: the workflow never passes `--with-viewer` (rehearsals included) unless the repo variable `MM_DEPLOY_VIEWER` is `1`; viewer updates stay manual.
 
 ## Go-live r3, 4 Dec 2026 (night, CET)
 - Viewer release r3-20261204 (cache tag in MEM_CACHE and on every css/js URL) built from the staging viewer
