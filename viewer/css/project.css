@@ -241,3 +241,30 @@ body.project {
 
 .ol-steps { margin: 0; padding-left: 1.15rem; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
 .ol-steps li { margin: 0 0 0.35rem; }
+
+
+/* Compact links back to the site and the map (this page will later redirect
+   to the website project page). */
+.about-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0.9rem 1.25rem;
+}
+.about-nav-home {
+  font-weight: 600;
+  font-size: 0.95rem;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+.about-nav nav { display: flex; align-items: center; gap: 0.5rem; }
+.about-nav nav a {
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.about-nav-home:hover { color: var(--accent); }

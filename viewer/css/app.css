@@ -78,6 +78,32 @@ body.app { position: relative; background: #e8eaed; }
   padding: 4px 2px;
 }
 
+/* Home + Project links, inside the top bar so they don't cover map controls. */
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px solid var(--line);
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font: 600 12px/1 var(--font-sans);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.site-nav a:hover { color: var(--fg); background: var(--bg-2); }
+.site-nav-home-label { font-weight: 600; }
+html.embed .site-nav { display: none !important; }
+
 /* Short preview notice under the bar — full width, does not meet the bar. */
 .preview-banner {
   position: absolute;
@@ -343,6 +369,8 @@ body.app { position: relative; background: #e8eaed; }
 @media (max-width: 900px) {
   .brand-full { display: none; }
   .brand-short { display: inline; }
+  .site-nav-home-label { display: none; }
+  .site-nav a { padding: 0 7px; }
   .pass-ctl select { max-width: 220px; }
   .count-chip { max-width: calc(100% - 260px); bottom: 56px; } /* mid count above credit */
   body.has-preview-banner .optical-chip { top: 140px; }
@@ -352,8 +380,12 @@ body.app { position: relative; background: #e8eaed; }
 
 /* Phone width (390×844 and similar). */
 @media (max-width: 700px) {
-  .top-bar { height: 44px; padding: 0 4px 0 10px; }
-  .pass-ctl select { max-width: 168px; font-size: 12px; }
+  .top-bar { height: 44px; padding: 0 4px 0 8px; gap: 6px; }
+  .brand-short { display: none; }
+  .site-nav { padding-right: 6px; }
+  .site-nav a { height: 28px; padding: 0 6px; font-size: 12px; }
+  .pass-ctl .icon-btn { width: 32px; height: 32px; }
+  .pass-ctl select { max-width: 132px; font-size: 12px; }
   .preview-banner { top: 64px; font-size: 11px; padding: 5px 10px; }
   .bottom-left { bottom: 32px; }
   .zoom { bottom: 32px; }

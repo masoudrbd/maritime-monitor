@@ -43,5 +43,13 @@ window.MEM_CONFIG = {
 
   publicSiteUrl: "",
   defaultBasemap: "imagery",
-  lowWindThresholdMs: 3
+  lowWindThresholdMs: 3,
+
+  /* Site navigation (viewer header).
+     When the website project page is live, change projectPage to:
+       "https://masoudbanafsheh.com/projects/maritime-environmental-monitor/"
+     Until then, Project goes to the local About page (project.html),
+     which will later redirect to the site project page. */
+  homePage: "https://masoudbanafsheh.com/",
+  projectPage: "project.html"
 };
