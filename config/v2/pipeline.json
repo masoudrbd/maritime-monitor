@@ -58,9 +58,28 @@
    "index.html"
   ]
  },
- "notify": {
+ "alerts": {
   "enabled": false,
-  "min_slicks": 1
+  "_enabled_note": "master switch; repo variable MM_ALERTS=1/0 overrides it without a commit. ntfy also needs secret NTFY_TOPIC, email needs secret BUTTONDOWN_API_KEY.",
+  "site_url": "https://masoudbanafsheh.com/wp-content/maritime-monitor/",
+  "min_candidates": 1,
+  "min_candidates_preliminary": 1,
+  "max_age_hours": 72,
+  "ntfy": {
+   "enabled": true,
+   "server": "https://ntfy.sh",
+   "priority": 3,
+   "tags": ["satellite", "ocean"],
+   "max_per_run": 5
+  },
+  "email": {
+   "enabled": true,
+   "provider": "buttondown",
+   "_providers": "buttondown (implemented) | brevo (stub)",
+   "max_per_run": 1,
+   "min_hours_between": 20,
+   "status": "about_to_send"
+  }
  },
  "ais": {
   "enabled": false,

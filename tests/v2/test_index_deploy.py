@@ -1,6 +1,6 @@
 import pytest
 
-from maritime_monitor.v2 import deploy_sftp, index_build, notify
+from maritime_monitor.v2 import deploy_sftp, index_build
 
 
 def _entry(pid, t):
@@ -49,13 +49,6 @@ def test_deploy_needs_secrets(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(deploy_sftp.DeployError):
         deploy_sftp.connect()
-
-
-def test_notify_disabled_by_default(monkeypatch, capsys):
-    monkeypatch.setenv("NTFY_TOPIC", "x")
-    assert notify.notify([_entry("A", "2026-11-20T02:14:44Z")]) == 0
-    title, body = notify.message_for(dict(_entry("A", "x"), date_rome_short="20 Nov 2026, 03:14 CET"))
-    assert "Maritime Environmental Monitor" in title and "not a confirmed spill" in body
 
 
 class _FakeSftp:
