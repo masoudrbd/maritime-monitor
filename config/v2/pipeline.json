@@ -108,10 +108,10 @@
    "status": "about_to_send",
    "brevo": {
     "folder_name": "Maritime Environmental Monitor",
-    "list_ids": {},
-    "_list_ids_note": "optional fixed ids per tier id (all, medium, large); otherwise lists named MEM all / MEM medium / MEM large are found or created",
+    "list_ids": {"all": 4, "medium": 5, "large": 6},
+    "_list_ids_note": "fixed Brevo list ids per tier id: 4 = MEM alerts ≥25 km², 5 = MEM alerts ≥50 km², 6 = MEM alerts ≥75 km² (folder Maritime Environmental Monitor). Without ids, lists named by tiers[].brevo_list are found or created",
     "sender_name": "Maritime Environmental Monitor",
-    "sender_email": ""
+    "sender_email": "alerts@masoudbanafsheh.com"
    }
   }
  },
