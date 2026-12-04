@@ -2,11 +2,13 @@
 import json
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from maritime_monitor.v2 import index_build, state, wind_era5 as WE
-from maritime_monitor.v2.settings import parse_utc, pipeline_cfg
+from maritime_monitor.v2.settings import pipeline_cfg
 
 PID = "20261126_S1D_R166_DES"
 T_MID = datetime(2026, 11, 26, 2, 14, 49, tzinfo=timezone.utc)
@@ -21,33 +23,80 @@ def test_wait_minutes_covers_a_long_cds_queue():
     assert pipeline_cfg()["limits"]["job_budget_minutes"] == 300
 
 
-def test_mark_queue_timeout_retries_soon_and_not_released_waits_six_days():
+# Both clocks are this instant: the stamp written by mark(now=...) and the clock passed to todo().
+# 16:00Z on 4 Dec is the old scenario time. Times after it used to fail because mark() read the
+# real wall clock while todo() was frozen at 16:00Z.
+WALL_CLOCKS = [
+    datetime(2026, 12, 4, 13, 56, 11, tzinfo=timezone.utc),   # before 16:00Z (run 4)
+    datetime(2026, 12, 4, 15, 59, 59, tzinfo=timezone.utc),   # one second before 16:00Z
+    datetime(2026, 12, 4, 16, 0, 0, tzinfo=timezone.utc),     # the old scenario clock
+    datetime(2026, 12, 4, 16, 0, 1, tzinfo=timezone.utc),     # one second after 16:00Z
+    datetime(2026, 12, 4, 19, 4, 58, tzinfo=timezone.utc),    # after 16:00Z (run 5)
+    datetime(2026, 12, 10, 4, 30, 0, tzinfo=timezone.utc),    # days later, still inside 21 days
+]
+FOUND = [
+    {"pass_id": PID, "t_mid_utc": "2026-11-26T02:14:49Z"},
+    {"pass_id": "20261130_S1D_R057_ASC", "t_mid_utc": "2026-11-30T14:16:15Z"},
+    {"pass_id": "20261202_S1C_R166_DES", "t_mid_utc": "2026-12-02T02:14:43Z"},
+]
+HELD_RETRY = "2026-12-06T14:16:15Z"
+OTHER_RETRY = "2026-12-08T02:14:43Z"
+
+
+def _stamp_three(wall: datetime) -> tuple[dict, dict, dict, dict]:
     st = {"version": 1, "passes": {}}
-    queued = state.mark(st, PID, "era5_pending", t_mid_utc="2026-11-26T02:14:49", era5_reason=WE.REASON_QUEUE_TIMEOUT)
-    held = state.mark(st, "20261130_S1D_R057_ASC", "era5_pending", t_mid_utc="2026-11-30T14:16:15",
+    queued = state.mark(st, PID, "era5_pending", now=wall, t_mid_utc="2026-11-26T02:14:49",
+                        era5_reason=WE.REASON_QUEUE_TIMEOUT)
+    held = state.mark(st, "20261130_S1D_R057_ASC", "era5_pending", now=wall, t_mid_utc="2026-11-30T14:16:15",
                       era5_reason=WE.REASON_NOT_RELEASED)
-    other = state.mark(st, "20261202_S1C_R166_DES", "era5_pending", t_mid_utc="2026-12-02T02:14:43",
+    other = state.mark(st, "20261202_S1C_R166_DES", "era5_pending", now=wall, t_mid_utc="2026-12-02T02:14:43",
                        era5_reason=WE.REASON_UNAVAILABLE)
-    plain = state.mark({"passes": {}}, PID, "era5_pending", t_mid_utc="2026-11-26T02:14:49")
+    return st, queued, held, other
 
+
+def _due(st: dict, when: datetime) -> list[str]:
+    return [d["pass_id"] for d in state.todo(st, FOUND, now=when)]
+
+
+@pytest.mark.parametrize("wall", WALL_CLOCKS, ids=lambda t: t.strftime("%Y%m%dT%H%M%SZ"))
+def test_queue_timeout_is_due_when_stamp_and_read_use_the_same_clock(wall):
+    st, queued, held, other = _stamp_three(wall)
     assert queued["era5_reason"] == "queue_timeout"
+    assert queued["retry_after_utc"] == wall.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert queued["updated_utc"] == queued["retry_after_utc"]
     assert queued["retry_after_utc"] != "2026-12-02T02:14:49Z"
-    assert abs((datetime.now(timezone.utc) - parse_utc(queued["retry_after_utc"])).total_seconds()) < 5
-    assert held["retry_after_utc"] == "2026-12-06T14:16:15Z"
-    assert other["retry_after_utc"] == "2026-12-08T02:14:43Z"
+    assert held["retry_after_utc"] == HELD_RETRY
+    assert other["retry_after_utc"] == OTHER_RETRY
+
+    ids = _due(st, wall)
+    assert PID in ids
+    assert ("20261130_S1D_R057_ASC" in ids) is (wall >= datetime(2026, 12, 6, 14, 16, 15, tzinfo=timezone.utc))
+    assert ("20261202_S1C_R166_DES" in ids) is (wall >= datetime(2026, 12, 8, 2, 14, 43, tzinfo=timezone.utc))
+    # One second before the stamp, the queue-timeout pass is not due yet. The 6-day dates do not move.
+    assert PID not in _due(st, wall - timedelta(seconds=1))
+
+
+def test_reading_the_queue_before_the_stamp_excludes_the_pass():
+    """Run 5 failed this way: stamped at 19:04Z, queue read at a frozen 16:00Z, so the pass was not due."""
+    stamped_at = datetime(2026, 12, 4, 19, 4, 58, tzinfo=timezone.utc)
+    read_at = datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc)
+    st, queued, _, _ = _stamp_three(stamped_at)
+    assert queued["retry_after_utc"] == "2026-12-04T19:04:58Z"
+    assert _due(st, read_at) == []
+    assert _due(st, stamped_at) == [PID]
+
+
+def test_six_day_wait_and_publish_do_not_use_the_wall_clock():
+    wall = datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc)
+    st, _, held, _ = _stamp_three(wall)
+    plain = state.mark({"passes": {}}, PID, "era5_pending", now=wall, t_mid_utc="2026-11-26T02:14:49")
     assert plain["retry_after_utc"] == "2026-12-02T02:14:49Z" and "era5_reason" not in plain
+    assert _due(st, wall) == [PID]
 
-    now = datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc)
-    found = [
-        {"pass_id": PID, "t_mid_utc": "2026-11-26T02:14:49Z"},
-        {"pass_id": "20261130_S1D_R057_ASC", "t_mid_utc": "2026-11-30T14:16:15Z"},
-        {"pass_id": "20261202_S1C_R166_DES", "t_mid_utc": "2026-12-02T02:14:43Z"},
-    ]
-    assert [d["pass_id"] for d in state.todo(st, found, now=now)] == [PID]
-
-    published = state.mark(st, PID, "published", t_mid_utc="2026-11-26T02:14:49", model_src="ERA5")
+    published = state.mark(st, PID, "published", now=wall, t_mid_utc="2026-11-26T02:14:49", model_src="ERA5")
     assert "retry_after_utc" not in published and "era5_reason" not in published
-    assert held["retry_after_utc"] == "2026-12-06T14:16:15Z"
+    assert published["updated_utc"] == "2026-12-04T16:00:00Z"
+    assert held["retry_after_utc"] == HELD_RETRY
 
 
 def _pass_dir(tmp_path: Path) -> Path:
