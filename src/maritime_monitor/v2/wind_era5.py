@@ -9,7 +9,9 @@ Method (unchanged from slicks_v2/wind/code/era5_gates_run.py, the run behind the
       C  hybrid = A, plus rescue of radar-calm (< 3 m/s) cells where ERA5 now is in [3, 12] and the 6 h mean >= 3
 Fallback: ERA5 has a few days of latency. When the hours around the pass are not released yet the pass is
 processed with model_src = 'radar_only_ERA5_pending'. Gate C then equals gate A (no rescue), wind direction and
-the low-model-wind flag are unknown, and the state file schedules a re-run once ERA5 is out.
+the low-model-wind flag are unknown, and the state file schedules a re-run once ERA5 is out (retry_after_days).
+A request still queued when wait_minutes elapses uses the same radar-only fallback, but is due again on the
+next scheduled run instead of waiting another retry_after_days.
 
 The CDS key comes from CDSAPI_KEY (GitHub secret) or ~/.cdsapirc. It is never printed.
 """
@@ -18,6 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import glob
 import os
+import re
 import time
 from pathlib import Path
 
@@ -34,6 +37,12 @@ from .settings import paths as _paths, pipeline_cfg
 to_ll = Transformer.from_crs(32640, 4326, always_xy=True).transform
 FALLBACK_SRC = "radar_only_ERA5_pending"
 VARS = ["10m_u_component_of_wind", "10m_v_component_of_wind", "instantaneous_10m_wind_gust"]
+# fetch_era5 reasons when no files come back. queue_timeout retries on the next scheduled run;
+# not_released and unavailable keep the retry_after_days delay.
+REASON_QUEUE_TIMEOUT = "queue_timeout"
+REASON_NOT_RELEASED = "not_released"
+REASON_UNAVAILABLE = "unavailable"
+_NOT_RELEASED_TEXT = re.compile(r"\b400\b|not available yet|none of the data", re.IGNORECASE)
 
 
 # ------------------------------------------------------------------ CDS download
@@ -78,15 +87,41 @@ def _requests_for(t_mid: dt.datetime, area: list[float], history_h: int) -> list
         return out
 
 
-def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_minutes: float | None = None) -> list[Path]:
-    """Download ERA5 for one pass. Returns the NetCDF paths, or [] if ERA5 is not available yet / no key / timeout."""
+def cds_failure_reason(exc: BaseException) -> str:
+    """Classify a CDS exception. HTTP 400 / not-yet-released text is not_released; anything else is unavailable."""
+    seen: set[int] = set()
+    parts: list[str] = []
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen and len(seen) < 8:
+        seen.add(id(cur))
+        parts.append(f"{type(cur).__name__}: {cur}")
+        resp = getattr(cur, "response", None)
+        code = getattr(resp, "status_code", None)
+        if code is None:
+            code = getattr(cur, "status_code", None)
+        if code == 400:
+            return REASON_NOT_RELEASED
+        cur = cur.__cause__ if cur.__cause__ is not None else cur.__context__
+    if _NOT_RELEASED_TEXT.search(" ".join(parts)):
+        return REASON_NOT_RELEASED
+    return REASON_UNAVAILABLE
+
+
+def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_minutes: float | None = None) -> tuple[list[Path], str | None]:
+    """Download ERA5 for one pass.
+
+    Returns (files, reason). reason is None when the NetCDF files were obtained. Otherwise:
+      queue_timeout  still queued after wait_minutes (retry on the next scheduled run)
+      not_released   HTTP 400, "not available yet", or "none of the data" (retry after retry_after_days)
+      unavailable    no key, a rejected job, or any other error (same 6-day retry)
+    """
     cfg = pipeline_cfg()["era5"]
     out_dir = out_dir or _paths().era5
     out_dir.mkdir(parents=True, exist_ok=True)
     creds = _cds_credentials()
     if creds is None:
         print("ERA5: no CDS key configured (CDSAPI_KEY); using the radar-only fallback", flush=True)
-        return []
+        return [], REASON_UNAVAILABLE
     url, key = creds
     wait_s = 60.0 * (cfg["wait_minutes"] if wait_minutes is None else wait_minutes)
     files = []
@@ -110,20 +145,21 @@ def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_m
                         r.download(str(out)); break
                     if st not in ("accepted", "running"):
                         print(f"ERA5 request {i} ended with status {st}; using the fallback", flush=True)
-                        return []
+                        return [], REASON_UNAVAILABLE
                     if time.time() - t0 > wait_s:
                         print(f"ERA5 request {i} still queued after {wait_s/60:.0f} min; using the fallback", flush=True)
-                        return []
+                        return [], REASON_QUEUE_TIMEOUT
                     time.sleep(20)
             else:
                 import cdsapi
                 cdsapi.Client(url=url, key=key, quiet=True, progress=False, retry_max=4, sleep_max=30, timeout=60).retrieve(cfg["dataset"], req, str(out))
         except Exception as e:  # not yet released, quota, network ...
+            reason = cds_failure_reason(e)
             print(f"ERA5 request {i} failed ({type(e).__name__}: {str(e)[:160]}); using the fallback", flush=True)
-            return []
+            return [], reason
         print(f"ERA5 request {i}: {out.stat().st_size/1e6:.2f} MB in {time.time()-t0:.0f} s", flush=True)
         files.append(out)
-    return files
+    return files, None
 
 
 # ------------------------------------------------------------------ NetCDF -> arrays (as era5_to_npz.py)

@@ -72,9 +72,10 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
     t_mid = d["t_mid_utc"]
     print(f"[{pid}] t_mid {t_mid}Z, sea {rep['grid']['sea_area_km2']} km2, geoid {rep.get('geoid_corrected')}")
 
+    era5_reason = None
     files = [Path(f) for f in os.environ.get("MM_ERA5_FILES", "").split(os.pathsep) if f]
     if not files:
-        files = wind_era5.fetch_era5(pid, parse_utc(t_mid))
+        files, era5_reason = wind_era5.fetch_era5(pid, parse_utc(t_mid))
     era5 = wind_era5.load_era5(files) if files else None
     res = slicks.run_gates(pid, t_mid, era5)
     n_c = sum(1 for r in res["rows"] if slicks.is_c_candidate(r))
@@ -106,7 +107,7 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
         except Exception as e:  # optical is a backdrop only; never block the pass
             print(f"[{pid}] optical skipped: {type(e).__name__}: {e}")
 
-    entry = build_entry(pid, t_mid, dest, res["model_src"])
+    entry = build_entry(pid, t_mid, dest, res["model_src"], era5_reason=era5_reason)
     (dest / "index_entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1))
     if not keep_rasters:
         for p in (tif, P.raw_grd / pid):
@@ -114,7 +115,8 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
                 shutil.rmtree(p, ignore_errors=True)
             elif p.exists():
                 p.unlink()
-    return {"pass_id": pid, "t_mid_utc": t_mid, "model_src": res["model_src"], "counts": entry["counts"],
+    return {"pass_id": pid, "t_mid_utc": t_mid, "model_src": res["model_src"], "era5_reason": era5_reason,
+            "counts": entry["counts"],
             "attribution": {k: v for k, v in summ.items() if k in ("n", "by_level")}, "elapsed_s": round(time.time() - t0, 1)}
 
 
@@ -154,8 +156,11 @@ def cmd_process(a) -> int:
             r = process_one(d, backend, keep_rasters=a.keep_rasters, skip_optical=a.skip_optical)
             status = "published" if r["model_src"] == "ERA5" else "era5_pending"
             rec = st["passes"].get(d["pass_id"], {})
-            state.mark(st, d["pass_id"], status, t_mid_utc=r["t_mid_utc"], model_src=r["model_src"],
-                       counts=r["counts"], attempts=rec.get("attempts", 0) + 1, processed_utc=utc_now_iso())
+            mark_kw = dict(t_mid_utc=r["t_mid_utc"], model_src=r["model_src"], counts=r["counts"],
+                           attempts=rec.get("attempts", 0) + 1, processed_utc=utc_now_iso())
+            if r.get("era5_reason"):
+                mark_kw["era5_reason"] = r["era5_reason"]
+            state.mark(st, d["pass_id"], status, **mark_kw)
             done.append(r)
         except Exception as e:
             traceback.print_exc()

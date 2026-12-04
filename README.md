@@ -96,7 +96,7 @@ Do not add `pull_request_target` triggers. Keep `workflow_dispatch` restricted t
 
 ### Runner limits (design)
 
-- **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and the per-run pass limit (2 on scheduled runs) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–25 min.
+- **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and the per-run pass limit (2 on scheduled runs) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–90 min.
 - **Disk.** One pass needs ~1.6 GB of sigma0 plus ~1 GB of scratch. The rasters are deleted after each pass; only viewer files (~5–10 MB per pass) move on as an artifact.
 - **RAM.** The COG read uses disk-backed arrays (`MM_LOWMEM`, on by default). Peak measured ~6.2 GB with 4 read threads; use `MM_READ_WORKERS=2` on 7 GB private runners. Vessel tiles use about 2 GB per worker (`MM_VESSEL_WORKERS`, default 2). Public-repo runners (4 vCPU / 16 GB) have headroom.
 
