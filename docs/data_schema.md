@@ -1,18 +1,28 @@
-# Public data layout for the map viewer
+# Public data layout (current viewer)
 
-The pipeline writes a stable, public data layout under `output/` for the
-companion map viewer (a separate component; this document is the contract).
-Paths below are relative to `output/`. Coordinates are **WGS84 / EPSG:4326**,
-longitude–latitude order, unless noted.
+The v2 pipeline writes the files the live map reads. Paths below are relative to the
+public `data/` directory (on the site, `…/wp-content/maritime-monitor/data/`).
+Coordinates are **WGS84 / EPSG:4326**, longitude–latitude, unless noted.
+The pipeline module is `src/maritime_monitor/v2/index_build.py`.
+
+The live map uses the layout below. The archived v1 exporter (`web/`, `monitor.yml`) wrote a
+different layout (Leaflet `imageOverlay`, `detections_web.geojson`, `radar_overlay.png`),
+described in [`legacy_v1.md`](legacy_v1.md).
 
 ## `index.json`
 
-Top-level manifest of processed passes, newest first.
+Top-level catalogue of processed passes, oldest first. `default_pass` is the pass the map opens.
 
 ```json
 {
   "product": "Maritime Environmental Monitor",
-  "generated_utc": "2026-11-24T12:00:00Z",
+  "generated_utc": "2026-12-04T00:00:00Z",
+  "data_status": "gate_c",
+  "data_note": "AIS is not yet checked.",
+  "aoi": { "zone_id": "hormuz", "name": "Strait of Hormuz Bottleneck", "bbox": [] },
+  "processing_bbox": [],
+  "credit_optical": "Contains modified Copernicus Sentinel data",
+  "default_pass": "20261202_S1C_R166_DES",
   "passes": [ { "…": "see pass record" } ]
 }
 ```
@@ -21,73 +31,78 @@ Each element of `passes` has:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `pass_id` | string | Stable id, e.g. `20261123_S1D_R130_ASC` |
+| `pass_id` | string | Stable id, e.g. `20261202_S1C_R166_DES` (date in Europe/Rome, platform, relative orbit, direction) |
+| `rev` | string | Revision of this pass's files. The viewer adds it to URLs so a re-processed pass is not served from the host cache |
 | `date_utc` | string | Acquisition mid-time, ISO-8601 with `Z` |
-| `date_rome` | string | Same instant in Europe/Rome (`CET`/`CEST`) |
-| `platform` | string | `S1A` / `S1C` / `S1D` |
-| `relative_orbit` | number | Relative orbit number |
+| `date_rome` | string | Same instant in Europe/Rome, long form |
+| `date_rome_short` | string | Short Europe/Rome label |
+| `platform` | string | `S1C` or `S1D` on current passes |
+| `relative_orbit` | number | `57` (ascending) or `166` (descending) |
 | `orbit_direction` | string | `ASCENDING` or `DESCENDING` |
-| `zone_id` | string | AOI id (`hormuz`, …) |
-| `aoi_name` | string | Human-readable AOI name |
-| `bbox` | `[west, south, east, north]` | Geographic bounds of the overlay / detections |
-| `counts` | object | `slicks_total`, `slicks_high`, `slicks_medium`, `slicks_low`, `slicks_low_wind_unreliable`, `ships`, `ais_matched`, `no_ais_broadcast_observed` |
-| `wind_ms` | number or null | Scene-level wind speed (m/s) |
-| `wind_summary` | string | Free-text wind note |
-| `low_wind` | boolean | True when scene wind is below 3 m/s (slicks are not alerted) |
-| `files` | object | Relative paths, see below |
-| `radar_overlay_bounds` | object | `{west, south, east, north, crs}` with `crs` always `"EPSG:4326"` — use as Leaflet `imageOverlay` bounds `[[south, west], [north, east]]` |
-| `radar_overlay_source` | string | `sentinel1_sigma0_vv` when a SAR raster was available, otherwise `land_ocean_fallback` |
-| `radar_overlay_crs` | string | Always `EPSG:4326` |
-| `coastal_dropped` | number | High/medium slicks omitted from the public layer because they touch the 1 km coastal / mudflat buffer |
-| `low_wind_flagged` | number | Slicks flagged `low_wind_unreliable` in the public layer |
+| `zone_id` | string | `hormuz` |
+| `aoi_name` | string | Human-readable area name |
+| `bbox` | `[west, south, east, north]` | Legacy study box stored on the pass record |
+| `data_status` | string | `gate_c` |
+| `expected_c_candidates` | number | Count of gate-C slick candidates |
+| `counts` | object | `slicks`, `slicks_with_source`, `ships` (radar vessels after the static-structure filter) |
+| `model_src` | string | `ERA5` when reanalysis wind was available; `radar_only_ERA5_pending` until then. Older passes may say `ECMWF_in_OCN` |
+| `wind_available` | boolean | True when `model_src` is `ERA5` |
+| `wind_note` | string | Present on radar-only passes: ERA5 is not released yet and the pass will be re-processed |
+| `radar_available` | boolean | True when the radar WebP was written |
+| `files` | object | Paths relative to `data/`, see below |
+| `radar_overlay_bounds` | object | `{west, south, east, north, crs}` with `crs` `"EPSG:4326"` |
+| `radar_bounds_3857` | `[minx, miny, maxx, maxy]` | Same image in EPSG:3857, the CRS of the WebP |
+| `optical` | object | Sentinel-2 L2A mosaic metadata when a scene was found |
+| `optical_overlay_bounds` | object | Geographic bounds of the optical WebP |
+| `optical_bounds_3857` | array | Same optical image in EPSG:3857 |
 
 ### `files`
 
 | Key | Path | Contents |
 | --- | --- | --- |
-| `summary` | `<pass_id>/summary.json` | Full machine-readable pass summary (science archive) |
-| `detections` | `<pass_id>/detections.geojson` | Full FeatureCollection (all slicks, all ships, full properties) |
-| `detections_web` | `<pass_id>/detections_web.geojson` | Slim public layer for the map viewer (see below) |
-| `quicklook` | `<pass_id>/quicklook.png` | Cartographic preview (not georeferenced) |
-| `radar_overlay` | `<pass_id>/radar_overlay.png` | North-up, unannotated image in EPSG:4326 for `L.imageOverlay` |
+| `slicks` | `<pass_id>/slicks_attributed.geojson` | Gate-C slick candidates with a possible-source record |
+| `vessels` | `<pass_id>/vessels_v3b.geojson` | Radar vessels after static-structure filtering |
+| `radar_overlay` | `<pass_id>/radar_overlay_3857.webp` | Sentinel-1 σ⁰ image in EPSG:3857 |
+| `wind` | `<pass_id>/wind_era5.json` | ERA5 u/v and speed, plus CMOD5.n radar speed, on a geographic grid |
+| `radar_footprint` | `<pass_id>/radar_footprint.geojson` | Radar footprint polygon |
+| `optical` | `<pass_id>/optical_s2.webp` | Sentinel-2 true-colour mosaic, when available |
+| `optical_overlay` | same file as `optical` | Alias used by the viewer |
 
-## `detections_web.geojson`
+## Slick candidates
 
-A GeoJSON FeatureCollection containing:
+`slicks_attributed.geojson` is a GeoJSON FeatureCollection. Each feature is a possible slick
+(a low-backscatter region that passed gate C). It is not a confirmed spill.
 
-- **Slicks** with `confidence` of `high` or `medium` only, polygons simplified to ~30 m, and **not** touching the 1 km coastal / tidal-flat buffer.
-- **All ships** (CFAR vessel detections) and any AIS-only contacts.
+Properties written for the map include:
 
-Each feature has this property set (no other keys should be required by the viewer):
+| Property | Meaning |
+| --- | --- |
+| `type` | `slick` |
+| `feature_type` | `slick_candidate_v2` |
+| `area_km2` | Area in square kilometres. The official gate keeps areas of at least 1 km² |
+| `contrast_db` | Contrast against the local sea background |
+| `wind_source` | `ERA5`, or the radar-only source string when ERA5 is not yet available |
+| `wind_ms` | ERA5 wind speed at the slick (m/s), when ERA5 is available |
+| `wind_from_deg` | Meteorological wind-from direction |
+| `wind_mean6h_ms` | ERA5 mean speed over the previous 6 hours, when available |
+| `radar_wind_ms` | CMOD5.n radar wind speed (m/s) |
+| `wind_flag` | `ERA5_not_yet_available` on radar-only passes |
+| `low_model_wind` | True when the model wind is below 3 m/s (pass time or 6 h mean) and the radar wind is still in the 3–12 m/s window; null when those speeds are missing |
+| `likely_source` | Possible source, or “No nearby source found”. See below |
 
-| Property | Type | Present on | Meaning |
-| --- | --- | --- | --- |
-| `id` | string | all | Detection id or MMSI |
-| `type` | string | all | `slick`, `ship`, or `ais_only` |
-| `confidence` | string or null | slicks | `high` or `medium` (null on ships) |
-| `area_km2` | number or null | slicks | Area in square kilometres |
-| `wind` | number or null | slicks | Local (or scene) wind speed in m/s |
-| `ais_status` | string or null | ships | e.g. `ais_matched`, `no_ais_broadcast_observed`, `unverified_no_ais_traffic` |
-| `mmsi` | string or null | ships | MMSI when the ship was AIS-matched |
-| `low_wind_unreliable` | boolean | slicks | True when scene or local wind is below 3 m/s; still shown, but not alerted |
-| `nearest_ship_km` | number or null | slicks | Distance to the nearest CFAR ship, when known |
+`likely_source` fields: `kind` (`radar_vessel` or `static_structure`), `id`, `distance_km`,
+`bearing_deg`, `level` (`high`, `medium`, or `none`), and `label`.
+High means the object touches the slick or lies within 1 km. Medium means within 10 km and within ±40° of upwind.
+The label is a location description, not an identification.
 
-Low-confidence slicks, and slicks that hug the shore or intertidal mudflats, remain in the full `detections.geojson` archive only.
+## Wind file
+
+`wind_era5.json` stores `model_src`, `wind_flag`, and a grid of `u` (eastward), `v` (northward),
+`speed`, optional `mean6h`, and `radar_speed` (CMOD5.n). Units are m/s.
+On a radar-only pass the model components are empty and only `radar_speed` is filled.
 
 ## Radar overlay
 
-`radar_overlay.png` is a north-up RGB image with **no labels, grid, or legend**. Its geographic extent is `radar_overlay_bounds` in `index.json` (and repeated on the pass record). When a Sentinel-1 GeoTIFF was available it is a dB-stretched σ⁰ VV greyscale with land shaded; otherwise it is a land/ocean fallback of the same bounds (`radar_overlay_source` tells the difference).
-
-Leaflet example:
-
-```js
-const b = pass.radar_overlay_bounds;
-L.imageOverlay(`${base}/${pass.files.radar_overlay}`, [
-  [b.south, b.west],
-  [b.north, b.east],
-]).addTo(map);
-```
-
-## Low-wind and alerting policy (for the viewer)
-
-If `low_wind` is true, or a slick has `low_wind_unreliable: true`, the slick is **data-only**: it must not be presented as an alert. The cartographic quicklook shows a prominent low-wind banner in that case.
+`radar_overlay_3857.webp` is a north-up image in EPSG:3857 with land and the 200 m coastal buffer
+cut out of the alpha channel. Place it with `radar_bounds_3857` (Web Mercator) or
+`radar_overlay_bounds` (geographic).

@@ -8,7 +8,7 @@
  },
  "sigma0": {
   "backend": "cdse_cog",
-  "_backend_doc": "cdse_cog = free HTTP range reads of the CDSE COG GRD products (the method used for all 40 published passes; needs CDSE_USER/CDSE_PASSWORD, 0 openEO credits). openeo = CDSE openEO sar_backscatter batch jobs (~35 credits per pass; needs MM_ALLOW_OPENEO=1 and the budget below).",
+  "_backend_doc": "cdse_cog (the default) = free HTTP range reads of the CDSE COG GRD products (the method used for the published passes; needs CDSE_USER/CDSE_PASSWORD, 0 openEO credits). openeo = optional CDSE openEO sar_backscatter batch jobs (~35 credits per pass; needs MM_ALLOW_OPENEO=1 and the budget below).",
   "openeo": {
    "est_credits_per_pass": 35,
    "max_credits_per_run": 40,
@@ -60,7 +60,7 @@
  },
  "alerts": {
   "enabled": false,
-  "_enabled_note": "master switch; repo variable MM_ALERTS=1/0 overrides it without a commit. ntfy needs secret NTFY_TOPIC (the topic base; tier suffixes -all/-medium/-large are added). Email needs BREVO_API_KEY (default provider) and BREVO_SENDER_EMAIL (verified sender).",
+  "_enabled_note": "master switch; repo variable MM_ALERTS=1/0 overrides it without a commit. ntfy push is the live channel and needs secret NTFY_TOPIC (the topic base; tier suffixes -all/-medium/-large are added). Email through Brevo is configured and coming soon, pending Brevo account approval. Email needs BREVO_API_KEY and repository variable BREVO_SENDER_EMAIL (verified sender alerts@masoudbanafsheh.com).",
   "site_url": "https://masoudbanafsheh.com/wp-content/maritime-monitor/",
   "tiers": [
    {

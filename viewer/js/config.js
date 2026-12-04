@@ -27,12 +27,10 @@ window.MEM_CONFIG = {
   },
 
   email: {
-    /* buttondown (recommended) | form | page
-       Buttondown's free tier (100 subscribers) is the simplest email
-       list for a static IONOS site. Set formAction to:
-         https://buttondown.com/api/emails/embed-subscribe/YOUR_USERNAME
-       and formEmailField to "email". See web/README.md.
-       A Google Form URL can go in subscribePage if you prefer no list service. */
+    /* The current viewer does not render a signup panel.
+       Pipeline email is Brevo (coming soon; see the repository README).
+       Buttondown is an alternative provider in config/v2/pipeline.json.
+       These fields are leftover defaults and are not read by js/app.js. */
     provider: "buttondown",
     subscribePage: "",
     formAction: "",
@@ -46,10 +44,9 @@ window.MEM_CONFIG = {
   lowWindThresholdMs: 3,
 
   /* Site navigation (viewer header).
-     When the website project page is live, change projectPage to:
-       "https://masoudbanafsheh.com/projects/maritime-environmental-monitor/"
-     Until then, Project goes to the local About page (project.html),
-     which will later redirect to the site project page. */
+     project.html on the map host only redirects here.
+     Italian: https://masoudbanafsheh.com/it/projects/maritime-environmental-monitor/
+     Persian: https://masoudbanafsheh.com/fa/projects/maritime-environmental-monitor/ */
   homePage: "https://masoudbanafsheh.com/",
-  projectPage: "project.html"
+  projectPage: "https://masoudbanafsheh.com/projects/maritime-environmental-monitor/"
 };

@@ -82,7 +82,7 @@ PYTHONPATH=src python tests/test_detectors_and_pipeline.py
 - **ntfy.sh**: Install the **ntfy** app (iOS/Android), subscribe to a private random topic, and set `NTFY_TOPIC`.
 - **AISStream.io**: Free WebSocket key at [aisstream.io](https://aisstream.io/) -> `AISSTREAM_API_KEY`. (Use `scripts/ais_collector.py` on an always-on device for exact pass-time AIS matching (radar vessels not broadcasting AIS), since AISStream has no history replay.)
 - **Global Fishing Watch**: Free non-commercial token at [globalfishingwatch.org/our-apis](https://globalfishingwatch.org/our-apis/) -> `GFW_API_TOKEN` (~5-day lag).
-- **WordPress (`masoudbanafsheh.com`)**: WP Application Password (`WP_URL`, `WP_USER`, `WP_APP_PASSWORD`) or IONOS SFTP (`SFTP_HOST`, `SFTP_USER`, `SFTP_PASS`, `SFTP_REMOTE_DIR=/public/wp-content/uploads/maritime-monitor`).
+- **WordPress (`masoudbanafsheh.com`)**: WP Application Password (`WP_URL`, `WP_USER`, `WP_APP_PASSWORD`) or IONOS SFTP (`SFTP_HOST`, `SFTP_USER`, `SFTP_PASS`, `SFTP_REMOTE_DIR=/public/wp-content/uploads/maritime-monitor`). That uploads path is historical. The live map is `https://masoudbanafsheh.com/wp-content/maritime-monitor/`.
 
 ---
 
@@ -110,7 +110,7 @@ python -m maritime_monitor.compare_claim \
   --claim "Reported surface sheen near Strait of Hormuz"
 ```
 
-Add all desired keys from `.env.example` under **GitHub → Settings → Secrets and variables → Actions**; `.github/workflows/monitor.yml` runs every 6 hours automatically.
+Add all desired keys from `.env.example` under **GitHub → Settings → Secrets and variables → Actions**. The original design ran `.github/workflows/monitor.yml` every 6 hours. That cron is commented out. The live schedule is `pipeline_v2.yml` (see the repository README).
 
 ---
 
@@ -137,7 +137,7 @@ python scripts/ais_collector.py --zone hormuz --duration 180
 
 A second workflow runs on a **2-hour cron** (`20 */2 * * *`) plus manual dispatch. Each tick predicts the next Hormuz passes and, **only if** the AIS window starts within the next **2.5 hours**, sleeps until that window and records until it ends. GitHub-hosted jobs may run for up to **6 hours**, which is enough for a 2.5 h wait plus a ~1 hour recording. Most ticks exit in a minute or two; long runs happen only around real overpasses (a handful per week on the bottleneck AOI).
 
-Recordings are uploaded as a workflow artifact **and committed** to `data/ais/<pass_id>/` so the existing 6-hourly `monitor.yml` job can read them on a later checkout. Commits use `[skip ci]` to avoid a loop.
+Recordings are uploaded as a workflow artifact **and committed** to `data/ais/<pass_id>/`. The original text expected the 6-hourly `monitor.yml` job to read them. That schedule is disabled. The v2 AIS matcher can read the same files when matching is enabled; it is off by default. Commits use `[skip ci]` to avoid a loop.
 
 **Trade-offs (no paid runner required):**
 
@@ -145,7 +145,7 @@ Recordings are uploaded as a workflow artifact **and committed** to `data/ais/<p
 - **Cons:** GitHub may queue a hosted runner, so a job might start a few minutes late and clip the beginning of the window. Public-repo minutes / private-repo quotas apply (long jobs are infrequent). Committing AIS into git will grow the repository (recordings are gzipped and should stay small for this AOI; prune older `data/ais/*` folders if needed). A repo that stays private must have Actions enabled and `AISSTREAM_API_KEY` stored as a secret.
 - **More reliable alternative:** an always-on local machine (or a small home server) running `scripts/ais_collector.py --record-next-pass` from a systemd timer every 15–30 minutes. That avoids Actions queue delay. The Actions workflow is the zero-cost cloud option.
 
-Keep the existing `monitor.yml` 6-hour catalog cron as it is; zones and scheduling are unchanged.
+The `monitor.yml` 6-hour catalog cron described here is commented out. Zones in that archived workflow are unchanged.
 
 AISStream coverage can be sparse in the Strait of Hormuz even when the same client receives a steady stream in other regions. A subscription confirmation with `CompressionEnabled: true` only means the socket and key were accepted, not that terrestrial AIS is being received in the AOI. The recorder will still store an empty window (manifest `position_count: 0`); the monitor then falls back to GFW v3 historical presence, which typically lags a few days.
 
@@ -157,7 +157,7 @@ Each processed pass writes a stable public layout under `output/` for a companio
 - `output/<pass_id>/detections_web.geojson` — simplified high/medium slicks + all ships, with a tight property set (`id`, `type`, `confidence`, `area_km2`, `wind`, `ais_status`, `mmsi`)
 - `output/<pass_id>/radar_overlay.png` — north-up, unannotated EPSG:4326 image for a Leaflet `imageOverlay`, with bounds in `index.json`
 
-The schema is documented in [`docs/data_schema.md`](docs/data_schema.md).
+The current public schema is documented in [`data_schema.md`](data_schema.md). The bullets above are the archived v1 layout.
 
 The cartographic `quicklook.png` uses a grey σ⁰ VV backdrop, shaded land, only high/medium slicks as filled polygons with small numeric IDs, a side table (ID, area, confidence, local wind, nearest ship), AIS-coloured ship markers, a scale bar, north arrow, lat/lon grid, and a prominent low-wind banner when wind is below 3 m/s. If the SAR raster is not on disk, the map degrades to a land/ocean fallback.
 

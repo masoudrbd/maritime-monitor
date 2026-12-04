@@ -1,78 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>About — Maritime Environmental Monitor</title>
-  <link rel="stylesheet" href="css/fonts.css?v=r3-20261204-nav" />
-  <link rel="stylesheet" href="css/tokens.css?v=r3-20261204-nav" />
-  <link rel="stylesheet" href="css/project.css?v=r3-20261204-nav" />
-  <style>
-    main { max-width: 40rem; margin: 1.25rem auto 2rem; padding: 0 1.25rem 3rem; }
-    h1 { font-size: 1.8rem; margin-bottom: 0.3rem; }
-    .lead { color: var(--muted); margin-top: 0; }
-    h2 { font-size: 1.2rem; margin-top: 2rem; }
-    a { color: var(--accent); text-decoration: underline; }
-  </style>
+  <link rel="canonical" href="https://masoudbanafsheh.com/projects/maritime-environmental-monitor/">
+  <meta http-equiv="refresh" content="0;url=https://masoudbanafsheh.com/projects/maritime-environmental-monitor/">
+  <meta name="robots" content="noindex">
 </head>
 <body>
-  <header class="about-nav">
-    <a class="about-nav-home" href="https://masoudbanafsheh.com/">Masoud Banafsheh</a>
-    <nav aria-label="Page">
-      <a href="index.html">Map</a>
-    </nav>
-  </header>
-  <main>
-    <h1>Maritime Environmental Monitor</h1>
-    <p class="lead">Automated, open-source Sentinel-1 observations of possible sea-surface slicks and their possible sources around the Strait of Hormuz, updated after each satellite pass.</p>
-
-    <h2>Observations only</h2>
-    <p>Everything on this map is an automated satellite observation. A slick candidate is an area of low radar backscatter that <em>may</em> be oil; it is not a confirmed spill, and a possible source is not an identification and not a legal finding. Natural films, low wind, rain cells and currents can look similar. Please verify with other sources before drawing any conclusion.</p>
-
-    <h2>What the map shows</h2>
-    <p>The main view shows slick candidates from a low-backscatter slick detection step with a hybrid wind gate (gate C), and a possible source when one is found — a nearby vessel or a static structure. Everything else (all radar vessels, static structures, wind, land mask) is behind <strong>More layers</strong>.</p>
-    <p>The default background is the nearest-date clear Sentinel-2 true-colour image within seven days of the radar pass (scene cloud cover at most 20%). If no clear image is found, the map falls back to Esri World Imagery. A one-tap control switches to the Sentinel-1 radar image of that pass.</p>
-
-    <h2>How it works (methods summary)</h2>
-    <ol>
-      <li><strong>Radar.</strong> Sentinel-1 IW GRD scenes over the area (relative orbits 57 ascending and 166 descending) are read from the Copernicus Data Space Ecosystem, calibrated to σ⁰ (VV, VH), terrain-corrected onto a fixed 20&nbsp;m grid, and land-masked.</li>
-      <li><strong>Slick candidates.</strong> Regions darker than their local sea background (adaptive threshold and ring-contrast test, with size and shape limits) are kept as candidates, following the established SAR low-backscatter approach [1–3]. A wind gate keeps candidates only where the wind is in the range where slicks are visible (about 3–12&nbsp;m/s) [2, 3], using ERA5 [5] and a radar-derived CMOD5.n wind [6]. When ERA5 is not yet released for a pass (it lags by about five days), a radar-only gate is used and the pass is re-processed later.</li>
-      <li><strong>Radar vessels.</strong> Bright point targets are found with a CFAR detector [4]; returns at persistent static structures (platforms, buoys, moorings) are filtered out using a multi-pass persistence layer.</li>
-      <li><strong>Possible source.</strong> A first-cut wind screen, not a full drift model: objects that touch the slick or lie within 1&nbsp;km are marked <strong>high</strong>; vessels and structures within 10&nbsp;km and within ±40° of the upwind direction are marked <strong>medium</strong>. Only strong, ship-sized radar vessels (50–400&nbsp;m) are eligible. If nothing qualifies, the card says “No nearby source found”.</li>
-      <li><strong>AIS.</strong> Matching radar vessels to AIS positions is built but switched off, because no free AIS feed covers the area well. Vessels are labelled <strong>radar vessel (AIS not yet checked)</strong>; the wording “not broadcasting AIS” is only used once a match has been checked.</li>
-    </ol>
-    <p>Detection thresholds were tuned against human-reviewed slicks from SkyTruth Cerulean [7] and against recurrence across passes; no Cerulean geometries are published on this map.</p>
-
-    <h2>Limitations</h2>
-    <ul>
-      <li>Two passes per orbit cycle; slicks between passes are not seen.</li>
-      <li>Look-alikes (biogenic films, low-wind areas, rain, upwelling) cause false candidates; very thin or small slicks are missed.</li>
-      <li>Vessel sizes come from radar returns and are approximate; small boats are not detected.</li>
-    </ul>
-
-    <h2>Code and licence</h2>
-    <p>Source code: <a href="https://github.com/masoudrbd/maritime-monitor">github.com/masoudrbd/maritime-monitor</a>. Code is released under the MIT licence; map data and outputs are released under CC BY 4.0 with the source attributions below (the static-structure layer, which uses Global Fishing Watch labels, is CC BY-NC 4.0).</p>
-
-    <h2>Credits</h2>
-    <ul>
-      <li>Contains modified Copernicus Sentinel data (Sentinel-1 and Sentinel-2), European Space Agency (ESA) / European Commission. Sentinel-1 scenes via the Copernicus Data Space Ecosystem; Sentinel-2 L2A scenes via the Element84 Earth Search STAC catalogue.</li>
-      <li>Wind: ECMWF ERA5 reanalysis, Copernicus Climate Change Service (C3S) Climate Data Store [5]. Neither the European Commission nor ECMWF is responsible for any use of this information.</li>
-      <li>Basemap fallback: Esri World Imagery (Esri, Maxar, Earthstar Geographics and the GIS user community).</li>
-      <li>Static-structure filtering cross-checks offshore infrastructure from Global Fishing Watch (CC BY-NC 4.0).</li>
-      <li>Method reference and validation: SkyTruth Cerulean (CC BY-SA 4.0) [7].</li>
-      <li>Map library: OpenLayers (BSD-2-Clause); projections: proj4js (MIT).</li>
-    </ul>
-
-    <h2>References</h2>
-    <ol class="refs">
-      <li>Brekke, C., Solberg, A. H. S. (2005). Oil spill detection by satellite remote sensing. <em>Remote Sensing of Environment</em> 95, 1–13.</li>
-      <li>Solberg, A. H. S., Brekke, C., Husøy, P. O. (2007). Oil spill detection in Radarsat and Envisat SAR images. <em>IEEE Transactions on Geoscience and Remote Sensing</em> 45(3), 746–755.</li>
-      <li>Fingas, M., Brown, C. (2014). Review of oil spill remote sensing. <em>Marine Pollution Bulletin</em> 83, 9–23.</li>
-      <li>Wackerman, C. C., Friedman, K. S., Pichel, W. G., Clemente-Colón, P., Li, X. (2001). Automatic detection of ships in RADARSAT SAR imagery. <em>Canadian Journal of Remote Sensing</em> 27(5), 568–577.</li>
-      <li>Hersbach, H. et al. (2020). The ERA5 global reanalysis. <em>Quarterly Journal of the Royal Meteorological Society</em> 146, 1999–2049.</li>
-      <li>Hersbach, H. (2010). Comparison of C-band scatterometer CMOD5.N equivalent neutral winds with ECMWF. <em>Journal of Atmospheric and Oceanic Technology</em> 27, 721–736.</li>
-      <li>SkyTruth Cerulean — global SAR slick detection, <a href="https://cerulean.skytruth.org/">cerulean.skytruth.org</a>.</li>
-    </ol>
-  </main>
+  <p>This page has moved to <a href="https://masoudbanafsheh.com/projects/maritime-environmental-monitor/">the Maritime Environmental Monitor project page</a>
+  (<a href="https://masoudbanafsheh.com/it/projects/maritime-environmental-monitor/">Italiano</a>,
+  <a href="https://masoudbanafsheh.com/fa/projects/maritime-environmental-monitor/">فارسی</a>).</p>
 </body>
 </html>

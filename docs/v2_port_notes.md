@@ -1,4 +1,13 @@
-# v2 port — progress notes (local branch feat/actions-pipeline-v2, not pushed)
+# v2 port — progress notes
+
+These are dated working notes. The current product is described in the repository README.
+The pipeline on `main` is `.github/workflows/pipeline_v2.yml` (backend `cdse_cog`), with the
+schedule at 04:30, 16:30, and 10:15 UTC. `viewer/project.html` is a redirect to
+https://masoudbanafsheh.com/projects/maritime-environmental-monitor/ .
+The opening bullets below record an earlier state of this port (a local branch, dispatch only).
+Later sections supersede them.
+
+## Log, as written during the port (local branch feat/actions-pipeline-v2, not pushed)
 
 Last update: 2026-12-04 00:40 CET (Europe/Rome).
 

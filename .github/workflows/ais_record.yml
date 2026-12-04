@@ -7,11 +7,12 @@ name: AIS pass-window recorder
 #
 # Most cron ticks exit in a minute or two. Long runs happen only around real passes
 # (a few per week over the Hormuz bottleneck). Recordings are committed to
-# data/ais/<pass_id>/ so the later 6-hourly monitor workflow can match CFAR
-# detections against broadcasts observed at acquisition time.
+# data/ais/<pass_id>/ for the optional v2 AIS matcher (off unless
+# config/v2/pipeline.json ais.enabled is true). The archived v1 monitor.yml
+# schedule is disabled; it does not publish the live map.
 #
-# Trade-offs are documented in the README (Actions queue delay vs a local cron /
-# always-on recorder).
+# Trade-offs are documented in docs/legacy_v1.md (Actions queue delay vs a
+# local cron / always-on recorder).
 
 on:
   schedule:

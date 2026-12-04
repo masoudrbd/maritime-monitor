@@ -1,37 +1,11 @@
-# Optional step to add to .github/workflows/monitor.yml
-# AFTER the pipeline has written output/ (and, if you use it,
-# after web/deploy/prepare_demo_data.py or the pipeline's own
-# slim-writer has refreshed web/data or output/index.json).
+# Archived. Do not add this step to a workflow.
 #
-# Do not commit secrets. Set these GitHub Actions secrets first:
-#   SFTP_HOST, SFTP_USER, SFTP_PASS, SFTP_PORT, SFTP_REMOTE_DIR,
-#   PUBLIC_BASE_URL
-# and, for WordPress bulletin posts:
-#   WP_URL, WP_USER, WP_APP_PASSWORD, WP_CREATE_POST=true
+# It belonged to the v1 exporter (.github/workflows/monitor.yml, schedule
+# disabled) and web/deploy/upload_site.py. The live site is published by
+# .github/workflows/pipeline_v2.yml through src/maritime_monitor/v2/deploy_sftp.py.
+# Production remote: /maritime-monitor
+# Public map: https://masoudbanafsheh.com/wp-content/maritime-monitor/
 #
-# SFTP_HOST / WP_USER / WP_APP_PASSWORD are still empty in a typical
-# first setup — the upload step will fail loudly until they are set.
-# The existing pipeline already skips WP/SFTP publish when they are blank.
-#
-# Recommended: upload the static app only when it changes, and upload
-# data after every successful monitor run.
-
-      - name: Install SFTP uploader dependency
-        if: ${{ github.event.inputs.dry_run != 'true' }}
-        run: pip install paramiko
-
-      - name: Publish map app and latest observations over SFTP
-        if: ${{ github.event.inputs.dry_run != 'true' }}
-        env:
-          SFTP_HOST: ${{ secrets.SFTP_HOST }}
-          SFTP_USER: ${{ secrets.SFTP_USER }}
-          SFTP_PASS: ${{ secrets.SFTP_PASS }}
-          SFTP_PORT: ${{ secrets.SFTP_PORT }}
-          SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR }}
-          PUBLIC_BASE_URL: ${{ secrets.PUBLIC_BASE_URL }}
-        run: |
-          if [ -z "$SFTP_HOST" ] || [ -z "$SFTP_USER" ] || [ -z "$SFTP_PASS" ]; then
-            echo "SFTP_HOST/USER/PASS not set — skipping public upload."
-            exit 0
-          fi
-          python web/deploy/upload_site.py --static --data --web-root web --data-root output
+# The v1 uploader read SFTP_REMOTE_DIR and PUBLIC_BASE_URL. The v2 deploy
+# does not. Its secrets are SFTP_HOST, SFTP_PORT, SFTP_USER, SFTP_PASS,
+# and SFTP_HOST_KEY.
