@@ -49,7 +49,25 @@ Last update: 2026-12-04 00:40 CET (Europe/Rome).
   the run's deploy-backup artifact holds the remote index.json.
 - Note: the deploy job's `--with-viewer` is never used by the workflow; viewer updates stay manual.
 
+## Go-live r3, 4 Dec 2026 (night, CET)
+- Viewer release r3-20261204 (cache tag in MEM_CACHE and on every css/js URL) built from the staging viewer
+  (r2a fixes) + all 40 passes with the EPSG:3857 Sentinel-2 remosaic (40/40 ok) + the Actions-run pass 20261202.
+  `viewer/` in this repo is that release (source of truth). project.html rewritten (observations-only disclaimer,
+  methods, limitations, references, credits, licence, repo link).
+- Host edge cache: an overwritten file keeps being served for ~2-3 min under the same URL. The viewer now adds a
+  10-minute bucket to index.json and the per-pass `rev` (index_build.build_entry) to that pass's files.
+- TEST then PRODUCTION full release deploy (index.json + index.html last); production backup first
+  (34 files, 33.6 MB), then the 8 old v1 files of 20261121_S1D_R093_DES / 20261123_S1D_R130_ASC were removed.
+  Live: https://masoudbanafsheh.com/wp-content/maritime-monitor/ (41 passes).
+- Workflow: schedule 04:30 + 16:30 UTC (after the R166 / R057 passes) and 10:15 UTC catch-up (late products,
+  ERA5 re-runs). A `check` job runs discovery first (~10 s) so empty runs stop there. Scheduled runs deploy DATA ONLY
+  to production; deploy_sftp.check_index refuses a missing production index, fewer passes than before, or fewer than
+  `deploy.min_passes_production` (41). The production environment has no required reviewer (it would block the
+  scheduled deploys).
+- Secret scan of the full history (gitleaks, trufflehog, known values, run logs, artifacts): clean. Repo made public.
+- Licence: MIT (code), CC BY 4.0 (outputs); the static-structure layer uses Global Fishing Watch labels (CC BY-NC 4.0).
+
 ## Open / next
 - Live ERA5 fetch test (free CDS), 00:21-00:45 CET: CDS read timeouts + queue; after the 20 min deadline it fell back cleanly (files [] in 1418 s). Data path not verified live; rerun `MM_WORK_DIR=../work_fb python ../era5_live.py`.
-- Approvals needed: push, secrets, environments, schedule, public release, backend choice (cdse_cog instead of openEO).
+- Open for Masoud: a link to the map from the main site (WordPress/root), the GFW credit/licence question, AIS stays off.
 - Mac temp folder ~/mmport_tmp (my copies) not deleted — needs the owner's OK.
