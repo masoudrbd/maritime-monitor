@@ -9,6 +9,10 @@ name: Maritime Environmental Monitor v2 pipeline
 # A cheap "check" job runs discovery first, so a run with nothing to do ends in about a minute.
 # Passes published with the radar-only wind gate (ERA5 not yet released) are re-processed automatically
 # once ERA5 is due (config/v2/pipeline.json era5.retry_after_days); the daily catch-up run picks them up.
+#
+# A manual rehearsal (input rehearsal=true, the form default) runs this same path, writes the map only
+# to wp-content/preview-mem2/maritime-monitor/, sends TEST notices, and does not push state. Cron runs
+# do not set that input, so they still deploy to /maritime-monitor and commit state.
 
 on:
   schedule:
@@ -36,7 +40,27 @@ on:
         options: [none, test, production]
         default: production
       dry_run:
-        description: "Deploy dry run (connect and plan, upload nothing)"
+        description: "Deploy dry run (connect and plan, upload nothing). Leave unchecked for a rehearsal, which does upload to the preview folder."
+        type: boolean
+        default: false
+      rehearsal:
+        description: "Manual rehearsal: process for real, deploy ONLY to the preview folder, send TEST notices, do not push state. Uncheck for a real manual deploy."
+        type: boolean
+        default: true
+      since_days:
+        description: "Rehearsal catalogue window in days. Empty means 21, so 20261126_S1D_R166_DES stays in range. Ignored unless rehearsal."
+        required: false
+        default: ""
+      simulate_now:
+        description: "Rehearsal clock, UTC (e.g. 2026-12-06T02:15:00Z). Empty means the real time. Ignored unless rehearsal."
+        required: false
+        default: ""
+      test_email:
+        description: "Rehearsal only. One address for a single [TEST] Brevo email. Empty means no email. Not a list."
+        required: false
+        default: ""
+      use_openeo:
+        description: "Rehearsal only. Spend openEO credits. Default off; otherwise the log says SKIPPED (would use openEO credits)."
         type: boolean
         default: false
       alerts:
@@ -48,7 +72,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: maritime-monitor-v2
+  # A rehearsal must not queue behind, block, or cancel a scheduled run.
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'maritime-monitor-v2-rehearsal' || 'maritime-monitor-v2' }}
   cancel-in-progress: false
 
 env:
@@ -74,9 +99,17 @@ jobs:
         id: d
         env:
           PASS_ID: ${{ inputs.pass_id }}
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          SIMULATE_NOW: ${{ inputs.simulate_now }}
+          SINCE_DAYS: ${{ inputs.since_days }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
-          python -m maritime_monitor.v2.run discover --out "$RUNNER_TEMP/todo.json"
+          args=(discover --out "$RUNNER_TEMP/todo.json")
+          if [ "$REHEARSAL" = 1 ]; then
+            args+=(--since-days "${SINCE_DAYS:-21}")
+            if [ -n "$SIMULATE_NOW" ]; then args+=(--now "$SIMULATE_NOW"); fi
+          fi
+          python -m maritime_monitor.v2.run "${args[@]}"
           n=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$RUNNER_TEMP/todo.json")
           echo "n_todo=$n" >> "$GITHUB_OUTPUT"
           echo "passes to process: $n"
@@ -122,10 +155,30 @@ jobs:
           PASS_ID: ${{ inputs.pass_id }}
           MAX_PASSES: ${{ inputs.max_passes || '2' }}
           BACKEND: ${{ inputs.backend || 'cdse_cog' }}
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          SIMULATE_NOW: ${{ inputs.simulate_now }}
+          SINCE_DAYS: ${{ inputs.since_days }}
+          USE_OPENEO: ${{ inputs.use_openeo && '1' || '0' }}
         run: |
           set -o pipefail
+          if [ "$REHEARSAL" = 1 ]; then
+            if [ "$USE_OPENEO" = 1 ]; then
+              BACKEND=openeo
+              export MM_ALLOW_OPENEO=1
+            else
+              if [ "$BACKEND" = openeo ]; then echo "SKIPPED (would use openEO credits)"; fi
+              BACKEND=cdse_cog
+              export MM_ALLOW_OPENEO=0
+            fi
+          fi
           args=(process --max-passes "$MAX_PASSES" --backend "$BACKEND")
           if [ -n "$PASS_ID" ]; then args+=(--pass-id "$PASS_ID"); fi
+          if [ "$REHEARSAL" = 1 ]; then
+            mkdir -p "$MM_WORK_DIR/rehearsal"
+            args+=(--report "$MM_WORK_DIR/rehearsal/process.json" --since-days "${SINCE_DAYS:-21}")
+            if [ -n "$SIMULATE_NOW" ]; then args+=(--now "$SIMULATE_NOW"); fi
+          fi
           python -m maritime_monitor.v2.run "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log" || echo "process exited non-zero"
           n=$(find "$MM_SITE_DIR/data" -name index_entry.json 2>/dev/null | wc -l)
           echo "has_passes=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -150,8 +203,23 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      - name: Upload rehearsal state and report
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-state
+          path: |
+            state/v2/passes.json
+            ${{ env.MM_WORK_DIR }}/rehearsal/process.json
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Commit pass state
+        if: github.event_name != 'workflow_dispatch' || inputs.rehearsal != true
+        env:
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
         run: |
+          if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push state)"; exit 0; fi
           if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -161,10 +229,10 @@ jobs:
 
   deploy:
     needs: process
-    if: needs.process.outputs.has_passes == 'true' && (inputs.deploy_target || 'production') != 'none'
+    if: needs.process.outputs.has_passes == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || (inputs.deploy_target || 'production') != 'none')
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ (inputs.deploy_target || 'production') == 'production' && 'production' || 'test' }}
+    environment: ${{ ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || (inputs.deploy_target || 'production') == 'production') && 'production' || 'test' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -201,9 +269,24 @@ jobs:
           SFTP_PASS: ${{ secrets.SFTP_PASS }}
           SFTP_HOST_KEY: ${{ secrets.SFTP_HOST_KEY }}
           TARGET: ${{ inputs.deploy_target || 'production' }}
-          MM_ALLOW_PRODUCTION: ${{ (inputs.deploy_target || 'production') == 'production' && '1' || '0' }}
+          MM_ALLOW_PRODUCTION: ${{ (github.event_name == 'workflow_dispatch' && inputs.rehearsal) && '0' || ((inputs.deploy_target || 'production') == 'production' && '1' || '0') }}
           APPLY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && '--apply' || '' }}
-        run: python -m maritime_monitor.v2.deploy_sftp --target "$TARGET" $APPLY
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+        run: |
+          mkdir -p "$MM_WORK_DIR/rehearsal"
+          if [ "$REHEARSAL" = 1 ]; then
+            python -m maritime_monitor.v2.deploy_sftp --rehearsal --apply --with-viewer --report "$MM_WORK_DIR/rehearsal/deploy.json"
+          else
+            python -m maritime_monitor.v2.deploy_sftp --target "$TARGET" $APPLY
+          fi
+      - name: Upload rehearsal deploy report
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-deploy
+          path: ${{ env.MM_WORK_DIR }}/rehearsal/deploy.json
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Upload deploy backup
         if: always()
         uses: actions/upload-artifact@v4
@@ -219,7 +302,7 @@ jobs:
     # Email stays off while alerts.email.enabled is false (Brevo account under review).
     # A Brevo HTTP 403 is logged inside the alerts module and does not fail this job.
     needs: deploy
-    if: needs.deploy.result == 'success' && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run && (github.event_name != 'workflow_dispatch' || inputs.alerts)
+    if: needs.deploy.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || ((inputs.deploy_target || 'production') == 'production' && !inputs.dry_run && (github.event_name != 'workflow_dispatch' || inputs.alerts)))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -251,13 +334,32 @@ jobs:
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
           BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}   # alternative provider, unused unless config alerts.email.provider=buttondown
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          TEST_EMAIL: ${{ inputs.test_email }}
         run: |
+          if [ "$REHEARSAL" = 1 ]; then
+            mkdir -p "$MM_WORK_DIR/rehearsal"
+            python -m maritime_monitor.v2.alerts rehearse --data-dir "$MM_SITE_DIR/data" --test-email "$TEST_EMAIL" --report "$MM_WORK_DIR/rehearsal/alerts.json"
+            exit 0
+          fi
           if [ ! -s "$RUNNER_TEMP/index_before.json" ]; then
             echo "no baseline index; not alerting (never announce without a before/after comparison)"; exit 0
           fi
           python -m maritime_monitor.v2.alerts run --before "$RUNNER_TEMP/index_before.json" --data-dir "$MM_SITE_DIR/data"
+      - name: Upload rehearsal alert report
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-alerts
+          path: ${{ env.MM_WORK_DIR }}/rehearsal/alerts.json
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Commit alert log
+        if: github.event_name != 'workflow_dispatch' || inputs.rehearsal != true
+        env:
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
         run: |
+          if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push the alert log)"; exit 0; fi
           if git diff --quiet -- state/v2/alerts_sent.json && [ -z "$(git ls-files --others --exclude-standard state/v2/alerts_sent.json)" ]; then
             echo "alert log unchanged"; exit 0
           fi
@@ -266,3 +368,31 @@ jobs:
           git add state/v2/alerts_sent.json
           git commit -m "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
           for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+
+  summary:
+    needs: [check, process, deploy, alerts]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: rehearsal-*
+          path: rehearsal-in
+          merge-multiple: true
+      - name: Job summary
+        env:
+          PYTHONPATH: src
+        run: |
+          proc=$(find rehearsal-in -name process.json 2>/dev/null | head -1)
+          dep=$(find rehearsal-in -name deploy.json 2>/dev/null | head -1)
+          al=$(find rehearsal-in -name alerts.json 2>/dev/null | head -1)
+          python -m maritime_monitor.v2.rehearsal summary \
+            --process "${proc:-}" --deploy "${dep:-}" --alerts "${al:-}" --fetch-live \
+            | tee -a "$GITHUB_STEP_SUMMARY"

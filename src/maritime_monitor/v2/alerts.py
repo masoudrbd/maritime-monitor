@@ -210,6 +210,36 @@ def ntfy_message(a: dict, site_url: str, tier: dict) -> dict:
             "tier": tier["id"]}
 
 
+TEST_NTFY_PREFIX = "TEST – "
+TEST_EMAIL_PREFIX = "[TEST] "
+
+
+def prefix_test_title(title: str) -> str:
+    return title if str(title).startswith(TEST_NTFY_PREFIX) else TEST_NTFY_PREFIX + str(title)
+
+
+def prefix_test_subject(subject: str) -> str:
+    return subject if str(subject).startswith(TEST_EMAIL_PREFIX) else TEST_EMAIL_PREFIX + str(subject)
+
+
+def transactional_payload(to: str, subject: str, text: str, html: str,
+                          sender_email: str, sender_name: str) -> dict:
+    """One Brevo transactional message. No list and no campaign fields, by construction."""
+    addr = (to or "").strip()
+    if not addr or any(c in addr for c in " ,;"):
+        raise ValueError("rehearsal email needs exactly one address")
+    body = {
+        "sender": {"name": sender_name, "email": sender_email},
+        "to": [{"email": addr}],
+        "subject": prefix_test_subject(subject),
+        "textContent": text,
+        "htmlContent": html,
+    }
+    if "listIds" in body or "emailCampaigns" in json.dumps(body):
+        raise RuntimeError("rehearsal email must not target a list or a campaign")
+    return body
+
+
 def email_message(alerts: list[dict], site_url: str, tier: dict) -> tuple[str, str]:
     """One digest for one tier (Markdown). Lists only candidates at or above that tier's bar."""
     bar = _fmt_km2(tier["min_area_km2"])
@@ -544,6 +574,28 @@ class Brevo(EmailProvider):
                 pass
         return good
 
+    def send_transactional(self, payload: dict, http=None, env=None) -> bool:
+        """POST /smtp/email to one address. Refuses a payload that names a list or a campaign."""
+        import requests
+
+        http = http or requests
+        env = os.environ if env is None else env
+        if "listIds" in payload or len(payload.get("to") or []) != 1:
+            print("alerts: rehearsal email refused (not a single recipient)")
+            return False
+        try:
+            r = http.post(f"{self.base}/smtp/email", json=payload, headers=self._h(env), timeout=30)
+        except Exception as e:  # noqa: BLE001
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status == 403:
+                print("alerts: brevo transactional -> HTTP 403; email skipped, continuing")
+            else:
+                print(f"alerts: brevo transactional failed: {type(e).__name__}")
+            return False
+        extra = "; email skipped, continuing" if r.status_code == 403 else ""
+        print(f"alerts: brevo transactional -> HTTP {r.status_code}{extra}")
+        return 200 <= r.status_code < 300
+
 
 class Buttondown(EmailProvider):
     """Alternative provider (not the default). https://docs.buttondown.com/api-emails-create
@@ -800,6 +852,93 @@ def seed_log(log: dict, index: dict) -> int:
     return n
 
 
+def rehearse_notices(entries: list[dict], cfg: dict, areas_of: dict[str, list[float]], site_url: str,
+                      topic_base: str) -> tuple[list[dict], list[dict], tuple[str, str] | None]:
+    """ntfy messages (TEST title, normal tier topics), skipped passes, and one [TEST] email or None.
+
+    Does not build a list payload and does not call the campaign API.
+    """
+    msgs, skipped = [], []
+    qualified = []
+    for e in entries:
+        a = to_alert(e, areas_of.get(e["pass_id"], []), cfg)
+        if not a["tiers"]:
+            skipped.append({"pass_id": e["pass_id"], "result": "SKIPPED", "detail": "below the area threshold"})
+            continue
+        qualified.append(a)
+        for tid in a["tiers"]:
+            m = ntfy_message(a, site_url, tier_by_id(cfg, tid))
+            m["title"] = prefix_test_title(m["title"])
+            if not m["title"].startswith(TEST_NTFY_PREFIX):
+                raise RuntimeError("rehearsal ntfy title must start with TEST –")
+            m["topic"] = ntfy_topic(topic_base, tid) if topic_base else ""
+            msgs.append(m)
+    email = None
+    if qualified:
+        subject, body = email_message(qualified, site_url, tier_by_id(cfg, "all"))
+        email = (prefix_test_subject(subject), body)
+        if not email[0].startswith(TEST_EMAIL_PREFIX):
+            raise RuntimeError("rehearsal email subject must start with [TEST]")
+    return msgs, skipped, email
+
+
+def run_rehearsal_alerts(entries: list[dict], cfg: dict, *, test_email: str = "", site_url: str,
+                         data_dir: Path | None = None, env=None, http=None) -> dict:
+    """Send marked test notices for the passes just written. Does not touch alerts_sent.json."""
+    env = os.environ if env is None else env
+    areas: dict[str, list[float]] = {}
+    for e in entries:
+        try:
+            areas[e["pass_id"]] = load_areas(e, data_dir=data_dir)
+        except Exception as exc:  # noqa: BLE001
+            print(f"alerts: could not read areas for {e.get('pass_id')}: {type(exc).__name__}")
+            areas[e["pass_id"]] = []
+    topic = env.get("NTFY_TOPIC", "").strip()
+    msgs, skipped, email = rehearse_notices(entries, cfg, areas, site_url, topic)
+    rep: dict = {"result": "PASS", "ntfy": [], "email": {"result": "SKIPPED", "detail": "no test_email"},
+                 "skipped": skipped, "site_url": site_url}
+    if not topic:
+        rep["ntfy_result"] = "SKIPPED"
+        rep["ntfy_detail"] = "NTFY_TOPIC not set"
+    elif not msgs:
+        rep["ntfy_result"] = "SKIPPED"
+        rep["ntfy_detail"] = "no pass qualified"
+    else:
+        ok = send_ntfy(msgs, http=http, env=env, cfg=cfg.get("ntfy") or {})
+        rep["ntfy"] = [{"tier": m.get("tier"), "title": m["title"], "ok": good} for m, good in zip(msgs, ok)]
+        rep["ntfy_result"] = "PASS" if any(ok) else "FAIL"
+        rep["ntfy_detail"] = f"{sum(ok)}/{len(ok)} posted to the normal topics"
+    addr = (test_email or "").strip()
+    if not addr:
+        return rep
+    if email is None:
+        rep["email"] = {"result": "SKIPPED", "detail": "no pass qualified"}
+        return rep
+    bcfg = (cfg.get("email") or {}).get("brevo") or {}
+    sender = (env.get("BREVO_SENDER_EMAIL") or bcfg.get("sender_email") or "").strip()
+    if not sender or not env.get("BREVO_API_KEY", "").strip():
+        rep["email"] = {"result": "SKIPPED", "detail": "BREVO_API_KEY or sender not set"}
+        return rep
+    try:
+        payload = transactional_payload(addr, email[0], email[1], md_to_html(email[1]), sender,
+                                        bcfg.get("sender_name") or PRODUCT)
+    except ValueError as e:
+        rep["email"] = {"result": "FAIL", "detail": str(e)}
+        return rep
+    good = Brevo().send_transactional(payload, http=http, env=env)
+    rep["email"] = {"result": "PASS" if good else "FAIL", "detail": "single transactional send, not a list"}
+    return rep
+
+
+def _entries_from_data(data_dir: Path) -> list[dict]:
+    out = []
+    if not data_dir.is_dir():
+        return out
+    for p in sorted(data_dir.glob("*/index_entry.json")):
+        out.append(json.loads(p.read_text()))
+    return out
+
+
 # ----------------------------------------------------------------------------- CLI
 
 def _load(path: str) -> dict:
@@ -817,6 +956,11 @@ def main(argv=None) -> int:
     p.add_argument("--log", default=str(SENT_LOG))
     p = sub.add_parser("brevo-setup", help="find or create the three Brevo lists and print their ids (needs BREVO_API_KEY)")
     p.add_argument("--dry-run", action="store_true", help="only look up existing lists; create nothing")
+    p = sub.add_parser("rehearse", help="TEST ntfy on the normal topics and one [TEST] email; no list, no campaign")
+    p.add_argument("--data-dir", required=True)
+    p.add_argument("--test-email", default="")
+    p.add_argument("--report", default="")
+    p.add_argument("--site-url", default="")
     p = sub.add_parser("run", help="alert for passes new in --after vs --before")
     p.add_argument("--before", required=True)
     p.add_argument("--after", help="index file; default = fetch the published index")
@@ -839,6 +983,19 @@ def main(argv=None) -> int:
         n = seed_log(log, _load(a.index))
         save_log(log, Path(a.log))
         print(f"alerts: seeded {n} pass(es); log now holds {len(log['passes'])}")
+        return 0
+
+    if a.cmd == "rehearse":
+        cfg_alerts = cfg
+        site = a.site_url or pipeline_cfg()["deploy"].get("preview_site_url") or DEFAULT_SITE
+        rep = run_rehearsal_alerts(_entries_from_data(Path(a.data_dir)), cfg_alerts, test_email=a.test_email,
+                                   site_url=site, data_dir=Path(a.data_dir))
+        print(f"alerts: rehearsal ntfy {rep.get('ntfy_result')} ({rep.get('ntfy_detail')})")
+        print(f"alerts: rehearsal email {rep['email']['result']} ({rep['email']['detail']})")
+        if a.report:
+            dest = Path(a.report)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(rep, indent=1) + "\n")
         return 0
 
     if a.cmd == "brevo-setup":

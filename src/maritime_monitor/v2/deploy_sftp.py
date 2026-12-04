@@ -54,6 +54,37 @@ def resolve_remote(target: str, remote: str | None = None) -> str:
     return want
 
 
+def live_remote() -> str:
+    return "/" + pipeline_cfg()["deploy"]["production_remote"].strip().strip("/")
+
+
+def preview_remote() -> str:
+    """SFTP folder for a rehearsal. Public URL is wp-content/preview-mem2/maritime-monitor/."""
+    raw = pipeline_cfg()["deploy"].get("preview_remote") or "/preview-mem2/maritime-monitor"
+    return "/" + str(raw).strip().strip("/")
+
+
+def assert_rehearsal_remote(remote: str) -> str:
+    """A rehearsal may upload only to the preview folder, never to the live map."""
+    want = "/" + str(remote).strip().strip("/")
+    live = live_remote()
+    if want == live or want.startswith(live + "/"):
+        raise DeployError(f"rehearsal refuses the live path {live}")
+    preview = preview_remote()
+    if want != preview:
+        raise DeployError(f"rehearsal deploys only to {preview}")
+    return want
+
+
+def rehearsal_destination() -> tuple[str, str]:
+    """(target, remote) for a rehearsal deploy. Target is never production."""
+    remote = assert_rehearsal_remote(preview_remote())
+    resolved = resolve_remote("test", remote)
+    if resolved == live_remote() or resolved.startswith(live_remote() + "/"):
+        raise DeployError(f"rehearsal refuses the live path {live_remote()}")
+    return "test", resolved
+
+
 def _need(name: str) -> str:
     v = os.environ.get(name, "")
     if not v:
@@ -177,8 +208,12 @@ def plan(site_dir: Path, pass_ids: list[str], with_viewer: bool) -> list[tuple[P
 
 def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: str | None = None,
            dry_run: bool = True, with_viewer: bool = False, tag: str | None = None,
-           backup_dir: Path | None = None, default_pass: str | None = None) -> dict:
-    remote = resolve_remote(target, remote)
+           backup_dir: Path | None = None, default_pass: str | None = None,
+           rehearsal: bool = False) -> dict:
+    if rehearsal:
+        target, remote = rehearsal_destination()
+    else:
+        remote = resolve_remote(target, remote)
     entries = [json.loads((site_dir / "data" / pid / "index_entry.json").read_text()) for pid in pass_ids]
     files = plan(site_dir, pass_ids, with_viewer)
     tag = tag or release_tag()
@@ -240,18 +275,40 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true", help="really upload (default is a dry run)")
     ap.add_argument("--with-viewer", action="store_true", help="also upload viewer assets (css/js/vendor)")
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--rehearsal", action="store_true",
+                    help="upload only to the preview folder; refuse the live path")
+    ap.add_argument("--report", default=None, help="write the deploy report JSON here")
     a = ap.parse_args(argv)
     site = a.site_dir or paths().site
     pids = a.pass_id or sorted(p.name for p in (site / "data").iterdir() if (p / "index_entry.json").exists())
     if not pids:
         print("nothing to deploy")
+        _write_report(a.report, {"result": "SKIPPED", "detail": "nothing to deploy"})
         return 0
     try:
-        deploy(site, pids, a.target, a.remote, dry_run=not a.apply, with_viewer=a.with_viewer, tag=a.tag)
+        report = deploy(site, pids, a.target, a.remote, dry_run=not a.apply, with_viewer=a.with_viewer,
+                        tag=a.tag, rehearsal=a.rehearsal)
+        if not a.apply:
+            report["result"] = "SKIPPED"
+            report["detail"] = ("rehearsal plan only; pass --apply to write the preview map"
+                                if a.rehearsal else "dry run, nothing uploaded")
+        else:
+            report["result"] = "PASS"
+            report["detail"] = str(report.get("remote") or "")
+        _write_report(a.report, report)
     except DeployError as e:
         print(f"deploy refused: {e}", file=sys.stderr)
+        _write_report(a.report, {"result": "FAIL", "detail": str(e)})
         return 2
     return 0
+
+
+def _write_report(path: str | None, report: dict) -> None:
+    if not path:
+        return
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(report, indent=1, default=str) + "\n")
 
 
 if __name__ == "__main__":
