@@ -1,16 +1,20 @@
 name: Maritime Environmental Monitor v2 pipeline
 
 # Discover new Sentinel-1 passes (R057 ASC, R166 DES), compute sigma0 from the free CDSE COG
-# partial read, detect slicks (v2, gate C) and radar vessels (v3b CFAR), add ERA5 wind,
+# partial read (0 openEO credits), detect slicks (v2, gate C) and radar vessels (v3b CFAR), add ERA5 wind,
 # Sentinel-2 optical backdrop and radar overlay, then deploy the new pass folders over SFTP.
 #
-# Deploy target is the TEST folder by default. Production only from a manual run with
-# deploy_target=production (protect the "production" environment with a required reviewer).
-# Scheduled runs are OFF. To enable later (after approval), uncomment the schedule block.
+# Scheduled runs deploy DATA ONLY to production (/maritime-monitor): new pass folders, then data/index.json
+# (merged; refused if the pass count would drop). The viewer files are never touched by this workflow.
+# A cheap "check" job runs discovery first, so a run with nothing to do ends in about a minute.
+# Passes published with the radar-only wind gate (ERA5 not yet released) are re-processed automatically
+# once ERA5 is due (config/v2/pipeline.json era5.retry_after_days); the daily catch-up run picks them up.
 
 on:
-  # schedule:
-  #   - cron: "40 */6 * * *"   # every 6 h; scheduled runs always deploy to the test folder
+  schedule:
+    - cron: "30 4 * * *"    # after the R166 DES pass (~02:14 UTC; data appears 1-3 h later)
+    - cron: "30 16 * * *"   # after the R057 ASC pass (~14:15 UTC)
+    - cron: "15 10 * * *"   # daily catch-up: late products and ERA5 re-runs of radar-only passes
   workflow_dispatch:
     inputs:
       pass_id:
@@ -30,11 +34,11 @@ on:
         description: "Where to deploy"
         type: choice
         options: [none, test, production]
-        default: test
+        default: production
       dry_run:
         description: "Deploy dry run (connect and plan, upload nothing)"
         type: boolean
-        default: true
+        default: false
       notify:
         description: "Send the notification (only if enabled in config/v2/pipeline.json)"
         type: boolean
@@ -49,13 +53,37 @@ concurrency:
 
 env:
   PYTHONPATH: src
-  MM_WORK_DIR: ${{ github.workspace }}/../mm-work
-  MM_SITE_DIR: ${{ github.workspace }}/../mm-site
+  MM_WORK_DIR: ${{ github.workspace }}/mm-work
+  MM_SITE_DIR: ${{ github.workspace }}/mm-site
   # 4 read threads need ~6.3 GB RAM; use 2 on 7 GB (private-repo) runners.
   MM_READ_WORKERS: ${{ vars.MM_READ_WORKERS || '2' }}
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      n_todo: ${{ steps.d.outputs.n_todo }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests shapely
+      - name: Discover passes to process
+        id: d
+        env:
+          PASS_ID: ${{ inputs.pass_id }}
+        run: |
+          if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python -m maritime_monitor.v2.run discover --out "$RUNNER_TEMP/todo.json"
+          n=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$RUNNER_TEMP/todo.json")
+          echo "n_todo=$n" >> "$GITHUB_OUTPUT"
+          echo "passes to process: $n"
+
   process:
+    needs: check
+    if: needs.check.outputs.n_todo != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
@@ -92,7 +120,7 @@ jobs:
           AIS_API_KEY: ${{ secrets.AIS_API_KEY }}   # optional; AIS matching is off unless enabled in config/v2/pipeline.json
           MM_ALLOW_OPENEO: ${{ (inputs.backend == 'openeo' && vars.MM_ALLOW_OPENEO == '1') && '1' || '0' }}
           PASS_ID: ${{ inputs.pass_id }}
-          MAX_PASSES: ${{ inputs.max_passes || '1' }}
+          MAX_PASSES: ${{ inputs.max_passes || '2' }}
           BACKEND: ${{ inputs.backend || 'cdse_cog' }}
         run: |
           set -o pipefail
@@ -133,10 +161,10 @@ jobs:
 
   deploy:
     needs: process
-    if: needs.process.outputs.has_passes == 'true' && (inputs.deploy_target || 'test') != 'none'
+    if: needs.process.outputs.has_passes == 'true' && (inputs.deploy_target || 'production') != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ inputs.deploy_target == 'production' && 'production' || 'test' }}
+    environment: ${{ (inputs.deploy_target || 'production') == 'production' && 'production' || 'test' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -157,8 +185,8 @@ jobs:
           SFTP_USER: ${{ secrets.SFTP_USER }}
           SFTP_PASS: ${{ secrets.SFTP_PASS }}
           SFTP_HOST_KEY: ${{ secrets.SFTP_HOST_KEY }}
-          TARGET: ${{ inputs.deploy_target || 'test' }}
-          MM_ALLOW_PRODUCTION: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_target == 'production') && '1' || '0' }}
+          TARGET: ${{ inputs.deploy_target || 'production' }}
+          MM_ALLOW_PRODUCTION: ${{ (inputs.deploy_target || 'production') == 'production' && '1' || '0' }}
           APPLY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && '--apply' || '' }}
         run: python -m maritime_monitor.v2.deploy_sftp --target "$TARGET" $APPLY
       - name: Upload deploy backup

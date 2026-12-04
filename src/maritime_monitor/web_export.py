@@ -203,7 +203,7 @@ def _pass_record(
             "ships": summary.get("ship_count"),
             "ais_matched": summary.get("ais_matched"),
             "no_ais_broadcast_observed": summary.get("no_ais_broadcast_observed")
-            or summary.get("dark_vessel_candidates"),
+            or summary.get("ais_unmatched_vessels"),
         },
         "wind_ms": parse_scene_wind_ms(summary),
         "wind_summary": summary.get("wind_summary"),

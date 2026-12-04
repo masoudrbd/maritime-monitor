@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f3ee" />
+  <meta name="description" content="Maritime Environmental Monitor — Sentinel-1 slick candidates and their possible sources. Automated observations, not confirmed identifications." />
+  <title>Maritime Environmental Monitor</title>
+  <script>
+    (function () {
+      var d = document.documentElement;
+      try {
+        var q = new URLSearchParams(location.search).get("theme");
+        var s = (q === "dark" || q === "light") ? q : localStorage.getItem("theme");
+        d.dataset.theme = s || "light";
+      } catch (e) { d.dataset.theme = "light"; }
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M10 48V16l10 16 10-16v32' fill='none' stroke='%23f2c46d' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M36 16h8a8 8 0 0 1 0 16h-8m0 0h9a8 8 0 0 1 0 16h-9V16' fill='none' stroke='%237fd6c8' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/fonts.css?v=r3-20261204" />
+  <link rel="stylesheet" href="css/tokens.css?v=r3-20261204" />
+  <link rel="stylesheet" href="vendor/ol.css" />
+  <link rel="stylesheet" href="css/app.css?v=r3-20261204" />
+</head>
+<body class="app">
+  <div id="map" role="application" aria-label="Observation map"></div>
+  <canvas id="wind-canvas" class="wind-canvas" aria-hidden="true"></canvas>
+
+  <div id="popup" class="ol-popup" hidden>
+    <button type="button" class="ol-popup-closer" id="popup-closer" aria-label="Close">×</button>
+    <div id="popup-content"></div>
+  </div>
+  <div id="map-tooltip" class="ol-tooltip" hidden></div>
+
+  <header class="top-bar">
+    <div class="brand">
+      <svg class="mark" width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M10 48V16l10 16 10-16v32" fill="none" stroke="var(--accent-2)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M36 16h8a8 8 0 0 1 0 16h-8m0 0h9a8 8 0 0 1 0 16h-9V16" fill="none" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-full">Maritime Environmental Monitor</span>
+      <span class="brand-short">MEM</span>
+    </div>
+    <div class="pass-ctl" role="group" aria-label="Choose a satellite pass">
+      <button type="button" class="icon-btn" id="pass-prev" title="Previous pass" aria-label="Previous pass">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 10.8 12l4.6 4.6L14 18l-6-6 6-6z"/></svg>
+      </button>
+      <label class="sr-only" for="pass-select">Satellite pass</label>
+      <select id="pass-select"></select>
+      <button type="button" class="icon-btn" id="pass-next" title="Next pass" aria-label="Next pass">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6-6-6z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="preview-banner" class="preview-banner" hidden role="status"></div>
+  <div id="optical-chip" class="optical-chip" hidden></div>
+
+  <div class="bottom-left">
+    <div class="view-toggle" role="group" aria-label="Map background">
+      <button type="button" id="btn-sat" class="on" aria-pressed="true">Optical</button>
+      <button type="button" id="btn-radar" aria-pressed="false" title="Sentinel-1 radar for this pass">Radar</button>
+      <button type="button" id="btn-map" aria-pressed="false" title="Esri World Imagery only, without Sentinel-2 or radar">Map</button>
+    </div>
+    <button type="button" class="more-btn" id="more-toggle" aria-controls="more-panel" aria-expanded="false">More layers</button>
+  </div>
+
+  <div id="count-chip" class="count-chip" hidden></div>
+  <div id="wind-legend" class="wind-legend" hidden>
+    <div class="wind-legend-title">Wind, ERA5 (m/s)</div>
+    <div class="wind-legend-scale" aria-hidden="true">
+      <span>0</span>
+      <span class="wind-legend-bar"></span>
+      <span>10+</span>
+    </div>
+    <div class="wind-legend-arrow" aria-hidden="true">flow along the arrow</div>
+  </div>
+
+  <div class="zoom" role="group" aria-label="Map zoom">
+    <button type="button" class="icon-btn" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" class="icon-btn" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+  </div>
+
+  <aside id="more-panel" class="more-panel" hidden aria-label="More layers and details">
+    <header class="more-head">
+      <h1>More layers</h1>
+      <button type="button" class="icon-btn" id="more-close" title="Close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7 4.3 4.3l6.3 6.3 6.3-6.3z"/></svg>
+      </button>
+    </header>
+    <div class="more-body">
+      <label class="layer"><input type="checkbox" id="chk-streets"> Street map instead of satellite</label>
+      <label class="layer"><input type="checkbox" id="chk-slicks" checked> Slick candidates</label>
+      <label class="layer"><input type="checkbox" id="chk-structures"> All static structures</label>
+      <label class="layer"><input type="checkbox" id="chk-vessels" disabled> All vessels</label>
+      <label class="layer"><input type="checkbox" id="chk-zones"> Reference area</label>
+      <label class="layer"><input type="checkbox" id="chk-coast"> Land mask</label>
+      <label class="layer"><input type="checkbox" id="chk-wind"> Wind flow at pass time</label>
+      <p class="more-note" id="more-radar-note" hidden>Radar imagery for this pass is not on this computer yet. The Radar button will work once the Sentinel-1 overlay is added.</p>
+      <p class="more-note" id="more-vessel-note">Attribution uses ship-sized v3b detections (strong contrast, not inside the slick) and static structures. AIS has not been joined: vessels are labelled “radar vessel (AIS not yet checked)”.</p>
+      <div class="more-links">
+        <a href="project.html">About and methods</a>
+        <button type="button" class="linkish" data-theme-toggle aria-label="Switch theme">Switch theme</button>
+      </div>
+    </div>
+  </aside>
+  <div id="more-backdrop" class="more-backdrop" hidden></div>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <button type="button" class="sheet-close" id="sheet-close" aria-label="Close">×</button>
+    <div id="sheet-content"></div>
+  </div>
+
+  <div id="map-status" class="map-status" hidden></div>
+
+  <script>window.MEM_CACHE = "r3-20261204";</script>
+  <script src="js/theme.js?v=r3-20261204"></script>
+  <script src="vendor/proj4.js"></script>
+  <script src="vendor/ol.js"></script>
+  <script src="js/config.js?v=r3-20261204"></script>
+  <script src="js/radar-overlay.js?v=r3-20261204"></script>
+  <script src="js/wind-flow.js?v=r3-20261204"></script>
+  <script src="js/app.js?v=r3-20261204"></script>
+</body>
+</html>

@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       zone:
-        description: "AOI zone (hormuz, hormuz_wide, central_gulf, northern_gulf, persian_gulf_all)"
+        description: "AOI zone (mem_v2_footprints = full R057/R166 v2 box; hormuz, hormuz_wide, central_gulf, northern_gulf, persian_gulf_all)"
         required: false
-        default: "hormuz"
+        default: "mem_v2_footprints"
       max_wait_hours:
         description: "Record only if the AIS window starts within this many hours"
         required: false
@@ -59,7 +59,7 @@ jobs:
           AISSTREAM_API_KEY: ${{ secrets.AISSTREAM_API_KEY }}
         run: |
           set -euo pipefail
-          ZONE="${{ github.event.inputs.zone || 'hormuz' }}"
+          ZONE="${{ github.event.inputs.zone || 'mem_v2_footprints' }}"
           WAIT="${{ github.event.inputs.max_wait_hours || '2.5' }}"
           if [ -z "${AISSTREAM_API_KEY:-}" ]; then
             echo "AISSTREAM_API_KEY is not set; skipping recording."

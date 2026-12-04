@@ -1,0 +1,2 @@
+OpenLayers 10.11.0 — BSD 2-Clause: https://github.com/openlayers/openlayers/blob/main/LICENSE.md
+proj4 2.23.0 — MIT: https://github.com/proj4js/proj4js/blob/master/LICENSE.md

@@ -190,7 +190,7 @@ def test_match_radius_size_and_ais_only() -> None:
     assert ships[1].ais_status == "no_ais_broadcast_observed"
     assert ships[2].ais_status == "no_ais_broadcast_observed"
     assert rep.matched_count == 1
-    assert rep.dark_candidate_count == 2
+    assert rep.ais_unmatched_count == 2
     assert rep.ais_only_count == 2  # C rejected by size, D never near a ship
     mmsi_only = {p.mmsi for p in rep.ais_only}
     assert mmsi_only == {"C", "D"}

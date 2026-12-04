@@ -106,7 +106,7 @@ def _ais_bucket(status: str | None) -> str:
     s = (status or "").lower()
     if s.startswith("matched") or s == "ais_matched":
         return "matched"
-    if s in {"no_ais_broadcast_observed", "dark_vessel_candidate"} or "dark" in s:
+    if s in {"no_ais_broadcast_observed", "ais_unmatched_vessel"}:
         return "no_ais"
     if s == "ais_only":
         return "ais_only"

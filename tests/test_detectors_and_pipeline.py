@@ -296,7 +296,7 @@ def test_end_to_end_synthetic() -> None:
         ]
         ais_rep = _match_positions(ship_objs, ais_pos, acq, match_radius_m=1800.0, provider_label="test", timely_threshold_min=30.0)
         assert ais_rep.matched_count == 2
-        assert ais_rep.dark_candidate_count == 1
+        assert ais_rep.ais_unmatched_count == 1
 
         rep = generate_factual_report(
             date_str="2026-11-20",

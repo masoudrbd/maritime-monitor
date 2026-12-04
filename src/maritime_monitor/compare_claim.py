@@ -172,12 +172,12 @@ def generate_factual_report(
             sp = r["nearby_spills"]
             sh = r["nearby_ships"]
             high_sp = [s for s in sp if s.get("confidence") == "high"]
-            dark_sh = [v for v in sh if v.get("ais_status") == "dark_vessel_candidate"]
+            unmatched_sh = [v for v in sh if v.get("ais_status") == "ais_unmatched_vessel"]
             if sp:
                 max_area = max(float(s.get("area_km2", 0.0)) for s in sp)
                 lines.append(
                     f"- Processed pass {r['pass_id']} ({r['acq_rome']} / {r['acq_utc']}): "
-                    f"{len(sp)} dark surface slick candidate(s) observed within {radius_km:.1f} km "
+                    f"{len(sp)} possible surface slick(s) observed within {radius_km:.1f} km "
                     f"(largest {max_area:.2f} km², high-confidence={len(high_sp)}) at {r['resolution_m']} m spacing."
                 )
             else:
@@ -187,7 +187,7 @@ def generate_factual_report(
                 )
             lines.append(
                 f"  Vessel-like radar targets observed: {len(sh)} "
-                f"(unmatched/dark candidates where AIS was timely: {len(dark_sh)})."
+                f"(no AIS broadcast observed where AIS was timely: {len(unmatched_sh)})."
             )
     else:
         lines.append(

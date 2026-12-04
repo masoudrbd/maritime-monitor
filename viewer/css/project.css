@@ -1,0 +1,243 @@
+/* Standalone project detail page, following /projects/sar-monitoring/ */
+
+body.project {
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100dvh;
+}
+
+.site-header.is-project {
+  border-bottom-color: transparent;
+  background: color-mix(in oklab, var(--bg) 55%, transparent);
+}
+.site-header nav.links {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.site-header nav.links a {
+  border-radius: 999px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+.site-header nav.links a:hover { color: var(--fg); }
+.site-header .tools { display: flex; align-items: center; gap: 0.15rem; }
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  min-height: min(92svh, 920px);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+}
+.hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.hero-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.45;
+}
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--bg) 0%, color-mix(in oklab, var(--bg) 72%, transparent) 34%, transparent 68%);
+}
+.hero-fade {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 10rem;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, var(--page-bg));
+}
+.hero-inner {
+  position: relative;
+  width: 100%;
+  padding-top: 5rem;
+  padding-bottom: 4rem;
+}
+@media (min-width: 768px) {
+  .hero-inner { padding-top: 6.5rem; padding-bottom: 6rem; }
+}
+
+.hero .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 2rem; }
+
+.hero h1 {
+  margin: 1.5rem 0 0;
+  max-width: 18ch;
+  font-size: clamp(2.4rem, 6vw, 4.8rem);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+
+.hero .lead {
+  margin: 1.5rem 0 0;
+  max-width: 36rem;
+  font-size: 1.25rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.layout {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 3.5rem;
+}
+@media (min-width: 768px) {
+  .layout {
+    grid-template-columns: 16rem 1fr;
+    gap: 5rem;
+    margin-top: 2.5rem;
+  }
+}
+
+.aside { }
+@media (min-width: 768px) {
+  .aside { position: sticky; top: 6rem; align-self: start; }
+}
+
+.meta {
+  border-block: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+.meta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.meta div:last-child { border-bottom: 0; }
+.meta dt { color: var(--muted); margin: 0; }
+.meta dd { margin: 0; text-align: end; }
+
+.stack-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.content { max-width: 42rem; min-width: 0; }
+.content h2 {
+  margin: 0;
+  font-size: 1.875rem;
+  line-height: 1.2;
+}
+.content section + section { margin-top: 3.5rem; }
+.content .prose-x { margin-top: 1.25rem; }
+
+.steps-list {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.steps-list li {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  gap: 0.5rem;
+}
+.steps-list .n {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.75rem;
+  color: var(--accent);
+}
+.steps-list p { margin: 0; line-height: 1.65; }
+
+.viewer-frame {
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--bg-2);
+  min-height: 640px;
+  height: min(75vh, 820px);
+}
+.viewer-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  min-height: 640px;
+}
+.viewer-caption {
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.credit-list, .limit-list {
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.credit-list li, .limit-list li {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--muted);
+  padding-left: 1.1rem;
+  position: relative;
+}
+.credit-list li::before, .limit-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.65em;
+  width: 0.4rem;
+  height: 1px;
+  background: var(--accent);
+}
+
+.subscribe-block {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 640px) {
+  .subscribe-block { grid-template-columns: 1fr 1fr; }
+}
+.subscribe-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 1.25rem 1.35rem;
+}
+.subscribe-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+.subscribe-card p { margin: 0 0 1rem; color: var(--muted); font-size: 0.9rem; line-height: 1.6; }
+.subscribe-card form { display: flex; flex-direction: column; gap: 0.6rem; }
+.subscribe-card input[type="email"] {
+  height: 2.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 1rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: 0.95rem var(--font-sans);
+}
+.form-note { margin: 0.75rem 0 0; font-size: 0.75rem; color: var(--muted); }
+
+.ol-steps { margin: 0; padding-left: 1.15rem; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+.ol-steps li { margin: 0 0 0.35rem; }
