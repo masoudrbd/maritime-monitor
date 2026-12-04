@@ -32,12 +32,22 @@ def save(state: dict, path: Path = STATE_FILE) -> None:
     path.write_text(json.dumps(state, indent=1, sort_keys=False) + "\n")
 
 
-def mark(state: dict, pid: str, status: str, **kw) -> dict:
+def _utc_stamp(now: datetime | None) -> str:
+    """ISO-8601 UTC to the second. `now` lets tests freeze the stamp; production omits it."""
+    if now is None:
+        return utc_now_iso()
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def mark(state: dict, pid: str, status: str, *, now: datetime | None = None, **kw) -> dict:
     rec = state["passes"].setdefault(pid, {"attempts": 0})
     era5_reason = kw.pop("era5_reason", None)
     rec.update(kw)
     rec["status"] = status
-    rec["updated_utc"] = utc_now_iso()
+    stamp = _utc_stamp(now)
+    rec["updated_utc"] = stamp
     if status == "era5_pending":
         if era5_reason:
             rec["era5_reason"] = era5_reason
@@ -46,7 +56,7 @@ def mark(state: dict, pid: str, status: str, **kw) -> dict:
         # A queue timeout means ERA5 may already be out; the next scheduled run should try again.
         # A not-yet-released 400 (and any other failure) waits t_mid + retry_after_days.
         if era5_reason == "queue_timeout":
-            rec["retry_after_utc"] = utc_now_iso()
+            rec["retry_after_utc"] = stamp
         else:
             days = int(pipeline_cfg()["era5"]["retry_after_days"])
             rec["retry_after_utc"] = (parse_utc(kw.get("t_mid_utc") or rec["t_mid_utc"]) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
