@@ -3,7 +3,9 @@
 status:
   published      on the site with ERA5 wind (final)
   era5_pending   on the site with the radar-only wind gate; re-run after retry_after_utc
-                 (t_mid + retry_after_days, or now when era5_reason is queue_timeout)
+                 (t_mid + retry_after_days, or now when era5_reason is queue_timeout).
+                 Stays eligible until max_retry_days after t_mid, including after the
+                 pass has left the catalogue lookback.
   failed         last attempt failed; retried on the next run (up to max_attempts)
   skipped        not processable (e.g. no sea-contributing slice); never retried
 """
@@ -13,7 +15,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .settings import STATE_DIR, parse_utc, pipeline_cfg, utc_now_iso
+from .settings import STATE_DIR, parse_pass_id, parse_utc, pipeline_cfg, utc_now_iso
 
 STATE_FILE = STATE_DIR / "passes.json"
 MAX_ATTEMPTS = 3
@@ -66,23 +68,56 @@ def mark(state: dict, pid: str, status: str, *, now: datetime | None = None, **k
     return rec
 
 
+def pass_from_state(pid: str, rec: dict) -> dict:
+    """Pass description for an ERA5 re-run the catalogue lookback no longer returns.
+
+    Carries the Rome date, orbit and direction the free CDSE COG reader needs.
+    sigma0() reuses a local GeoTIFF when the work dir still has it. Otherwise it
+    range-reads that one pass (one Rome day, one orbit). That path does not use openEO.
+    """
+    info = parse_pass_id(pid)
+    d = {"pass_id": pid, "date_rome": info["date_rome"], "orbit": info["orbit"],
+         "direction": info["direction"], "platform": info["platform"], "slices": []}
+    if rec.get("t_mid_utc"):
+        d["t_mid_utc"] = rec["t_mid_utc"]
+    return d
+
+
+def _pending_ready(rec: dict, t_mid: str, now: datetime, max_retry_days: int) -> bool:
+    due = parse_utc(rec["retry_after_utc"]) <= now
+    stale = parse_utc(t_mid) < now - timedelta(days=max_retry_days)
+    return due and not stale
+
+
 def todo(state: dict, discovered: list[dict], now: datetime | None = None) -> list[dict]:
-    """Passes to process now: new ones first (newest first), then due ERA5 re-runs, then failed retries."""
+    """Passes to process now: new ones first (newest first), then due ERA5 re-runs, then failed retries.
+
+    Due ERA5 re-runs are taken from the state file as well as from the catalogue page, so a
+    pending pass stays in the list until max_retry_days after t_mid. Re-runs are ordered by
+    acquisition time, oldest first.
+    """
     now = now or datetime.now(timezone.utc)
     max_retry = int(pipeline_cfg()["era5"]["max_retry_days"])
     new, rerun, retry = [], [], []
+    seen: set[str] = set()
+    passes = state.get("passes") or {}
     for d in discovered:
-        rec = state["passes"].get(d["pass_id"])
+        pid = d["pass_id"]
+        seen.add(pid)
+        rec = passes.get(pid)
         if rec is None:
             new.append(d)
-        elif rec["status"] == "era5_pending":
-            due = parse_utc(rec["retry_after_utc"]) <= now
-            stale = parse_utc(d["t_mid_utc"]) < now - timedelta(days=max_retry)
-            if due and not stale:
-                rerun.append(d)
+        elif rec["status"] == "era5_pending" and _pending_ready(rec, d["t_mid_utc"], now, max_retry):
+            rerun.append(d)
         elif rec["status"] == "failed" and rec.get("attempts", 0) < MAX_ATTEMPTS:
             retry.append(d)
+    for pid, rec in passes.items():
+        if pid in seen or rec.get("status") != "era5_pending" or not rec.get("t_mid_utc"):
+            continue
+        if _pending_ready(rec, rec["t_mid_utc"], now, max_retry):
+            rerun.append(pass_from_state(pid, rec))
     new.sort(key=lambda d: d["t_mid_utc"], reverse=True)
+    rerun.sort(key=lambda d: d.get("t_mid_utc") or "")
     return new + rerun + retry
 
 
