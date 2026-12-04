@@ -31,6 +31,24 @@ Last update: 2026-12-04 00:40 CET (Europe/Rome).
   only a subscription confirmation) and neither is an R057/R166 pass.
 - ERA5 client retries bounded (maximum_tries 4, 30 s) so a CDS outage cannot eat the job budget.
 
+## GitHub Actions TEST run, 4 Dec 2026 (pass 20261202_S1C_R166_DES, backend cdse_cog, target test, no openEO)
+- pipeline_v2.yml added to main as one commit (8ee3ebb, only that file, no schedule) so workflow_dispatch works; dispatch uses the
+  branch's copy of the file (`--ref feat/actions-pipeline-v2`). Main's copy is the earlier version: it is dispatch-only and harmless.
+- Run 1 (47237227329): process ran fine (~19 min) but FAILED at upload-artifact: it rejects paths containing `..`
+  (MM_WORK_DIR/MM_SITE_DIR were `${{ github.workspace }}/../mm-*`). Fix 35bc743: dirs now `${{ github.workspace }}/mm-work|mm-site`.
+- Run 2 (47240095685): success. process 22 min 24 s (job 01:01:58-01:24:22 UTC), deploy 2 min 31 s; total 25 min 32 s.
+  Pass: 13 slicks (7 with a source: 7 high, 6 none), 1022 vessels (1164 detections, 142 static structures removed),
+  148 gate objects, 13 gate-C candidates, S2 optical 28 Nov. COG read 1143 MB of 2694 MB (57.6% saved).
+  ERA5: CDS request answered 400 "invalid request" (a 2 Dec pass is inside the ~5 day ERA5 lag) -> radar-only fallback,
+  model_src radar_only_ERA5_pending, wind_available false; re-run after retry_after_days 6. Peak memory is not shown in
+  the Actions UI (no failures from memory with MM_READ_WORKERS=2).
+- Deploy (data only, `viewer untouched`): 10 files to /maritime-monitor-test; index.html / js / css not changed
+  (index.html and js/app.js hashes equal to the pre-run backup). TEST index.json: 41 passes, default pass unchanged,
+  the 40 old entries identical to the backup. New pass files all 200. State commit 8b63a74 (state/v2/passes.json, 41 passes).
+- Backup of TEST before the run: /workspace/backups/maritime-monitor-test_20261204_pre_actions_run (393 files, 170 MB);
+  the run's deploy-backup artifact holds the remote index.json.
+- Note: the deploy job's `--with-viewer` is never used by the workflow; viewer updates stay manual.
+
 ## Open / next
 - Live ERA5 fetch test (free CDS), 00:21-00:45 CET: CDS read timeouts + queue; after the 20 min deadline it fell back cleanly (files [] in 1418 s). Data path not verified live; rerun `MM_WORK_DIR=../work_fb python ../era5_live.py`.
 - Approvals needed: push, secrets, environments, schedule, public release, backend choice (cdse_cog instead of openEO).
