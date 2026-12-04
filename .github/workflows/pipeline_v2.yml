@@ -216,6 +216,8 @@ jobs:
   alerts:
     # Runs only after a successful production deploy. Does nothing unless alerts are enabled
     # (config/v2/pipeline.json alerts.enabled or repo variable MM_ALERTS=1).
+    # Email stays off while alerts.email.enabled is false (Brevo account under review).
+    # A Brevo HTTP 403 is logged inside the alerts module and does not fail this job.
     needs: deploy
     if: needs.deploy.result == 'success' && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run && (github.event_name != 'workflow_dispatch' || inputs.alerts)
     runs-on: ubuntu-latest
