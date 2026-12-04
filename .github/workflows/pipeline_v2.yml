@@ -49,8 +49,8 @@ concurrency:
 
 env:
   PYTHONPATH: src
-  MM_WORK_DIR: ${{ github.workspace }}/../mm-work
-  MM_SITE_DIR: ${{ github.workspace }}/../mm-site
+  MM_WORK_DIR: ${{ github.workspace }}/mm-work
+  MM_SITE_DIR: ${{ github.workspace }}/mm-site
   # 4 read threads need ~6.3 GB RAM; use 2 on 7 GB (private-repo) runners.
   MM_READ_WORKERS: ${{ vars.MM_READ_WORKERS || '2' }}
 
