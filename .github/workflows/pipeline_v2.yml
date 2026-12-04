@@ -10,9 +10,21 @@ name: Maritime Environmental Monitor v2 pipeline
 # Passes published with the radar-only wind gate (ERA5 not yet released) are re-processed automatically
 # once ERA5 is due (config/v2/pipeline.json era5.retry_after_days); the daily catch-up run picks them up.
 #
-# A manual rehearsal (input rehearsal=true, the form default) runs this same path, writes the map only
-# to wp-content/preview-mem2/maritime-monitor/, sends TEST notices, and does not push state. Cron runs
-# do not set that input, so they still deploy to /maritime-monitor and commit state.
+# A manual rehearsal (input rehearsal=true, the form default) runs this same path, writes DATA only
+# (pass folders + data/index.json, never the viewer) to the preview folder (config deploy.preview_remote or
+# repo variable MM_PREVIEW_REMOTE; "skip" skips the upload), sends TEST notices, and does not push state.
+# Cron runs do not set that input, so they still deploy to /maritime-monitor and commit state.
+#
+# Viewer files (index.html, js/, css/, vendor/) are uploaded only when repo variable MM_DEPLOY_VIEWER=1.
+# The live viewer is maintained by hand; leave that variable unset.
+#
+# Catch-up: a manual run with rehearsal unchecked and window=catchup=<days> processes every missing pass of
+# the last <days> days (plus radar-only passes whose ERA5 re-run is due, any age), up to max_passes per run,
+# merges them into the live index, commits state after the upload, and sends no alerts for them.
+# Re-run with the same inputs until the job summary says "Passes left: 0".
+#
+# Any failed job of a scheduled or manual production run sends one ntfy notice "MEM pipeline failed"
+# (with the run link) to the NTFY_TOPIC secret topic itself (not the -all/-medium/-large alert topics).
 
 on:
   schedule:
@@ -26,7 +38,7 @@ on:
         required: false
         default: ""
       max_passes:
-        description: "Max passes this run (each pass ~10-20 min)"
+        description: "Max passes this run (each pass ~10-20 min). Catch-up: 12"
         required: false
         default: "1"
       backend:
@@ -47,8 +59,8 @@ on:
         description: "Manual rehearsal: process for real, deploy ONLY to the preview folder, send TEST notices, do not push state. Uncheck for a real manual deploy."
         type: boolean
         default: true
-      rehearsal_clock:
-        description: "Rehearsal only. Empty = last 21 days and the real clock. Or since=21;now=2026-12-06T02:15:00Z (either part optional). Ignored on a real deploy."
+      window:
+        description: "Real run (rehearsal unchecked): catchup=200 processes ALL missing passes of the last 200 days, max_passes per run; empty = normal run. Rehearsal: empty = last 21 days, or since=21;now=2026-12-06T02:15:00Z"
         required: false
         default: ""
       test_email:
@@ -85,21 +97,46 @@ jobs:
     timeout-minutes: 10
     outputs:
       n_todo: ${{ steps.d.outputs.n_todo }}
+      catchup_days: ${{ steps.mode.outputs.catchup_days }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -q requests shapely
+      - name: Run mode (catch-up?)
+        id: mode
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          WINDOW: ${{ inputs.window }}
+          PASS_ID: ${{ inputs.pass_id }}
+          DEPLOY_TARGET: ${{ inputs.deploy_target || 'production' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: |
+          days=""
+          if [ "$IS_DISPATCH" = 1 ] && [ "$REHEARSAL" != 1 ]; then
+            days=$(python -m maritime_monitor.v2.catchup parse "$WINDOW")
+          fi
+          if [ -n "$days" ]; then
+            if [ -n "$PASS_ID" ]; then echo "::error::catch-up (window=catchup=...) and pass_id cannot be combined"; exit 1; fi
+            if [ "$DEPLOY_TARGET" != production ] || [ "$DRY_RUN" = 1 ]; then
+              echo "::error::catch-up needs deploy_target=production and dry_run unchecked"; exit 1
+            fi
+            echo "catch-up mode: last $days days"
+          fi
+          echo "catchup_days=$days" >> "$GITHUB_OUTPUT"
       - name: Discover passes to process
         id: d
         env:
           PASS_ID: ${{ inputs.pass_id }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
-          REHEARSAL_CLOCK: ${{ inputs.rehearsal_clock }}
+          REHEARSAL_CLOCK: ${{ inputs.window }}
+          CATCHUP_DAYS: ${{ steps.mode.outputs.catchup_days }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           args=(discover --out "$RUNNER_TEMP/todo.json")
+          if [ -n "$CATCHUP_DAYS" ]; then args+=(--lookback-days "$CATCHUP_DAYS" --catchup); fi
           if [ "$REHEARSAL" = 1 ]; then
             mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
             args+=(--since-days "${_clk[0]}")
@@ -119,6 +156,8 @@ jobs:
       contents: write   # commit state/v2/passes.json
     outputs:
       has_passes: ${{ steps.run.outputs.has_passes }}
+    env:
+      CATCHUP_DAYS: ${{ needs.check.outputs.catchup_days }}
     steps:
       - uses: actions/checkout@v4
 
@@ -153,8 +192,11 @@ jobs:
           BACKEND: ${{ inputs.backend || 'cdse_cog' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
-          REHEARSAL_CLOCK: ${{ inputs.rehearsal_clock }}
+          REHEARSAL_CLOCK: ${{ inputs.window }}
           USE_OPENEO: ${{ inputs.use_openeo && '1' || '0' }}
+          # catch-up: do not wait 90 min for a queued ERA5 request; a timed-out pass is published radar-only
+          # and re-run by the next catch-up run
+          MM_ERA5_WAIT_MINUTES: ${{ needs.check.outputs.catchup_days != '' && '30' || '' }}
         run: |
           set -o pipefail
           if [ "$REHEARSAL" = 1 ]; then
@@ -169,16 +211,26 @@ jobs:
           fi
           args=(process --max-passes "$MAX_PASSES" --backend "$BACKEND")
           if [ -n "$PASS_ID" ]; then args+=(--pass-id "$PASS_ID"); fi
+          if [ -n "$CATCHUP_DAYS" ]; then
+            args+=(--lookback-days "$CATCHUP_DAYS" --catchup --catchup-report "$MM_WORK_DIR/catchup.json")
+          fi
           if [ "$REHEARSAL" = 1 ]; then
             mkdir -p "$MM_WORK_DIR/rehearsal"
             mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
             args+=(--report "$MM_WORK_DIR/rehearsal/process.json" --since-days "${_clk[0]}")
             if [ -n "${_clk[1]:-}" ]; then args+=(--now "${_clk[1]}"); fi
           fi
-          python -m maritime_monitor.v2.run "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log" || echo "process exited non-zero"
+          rc=0
+          python -m maritime_monitor.v2.run "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log" || rc=$?
+          if [ "$rc" != 0 ]; then echo "process exited non-zero ($rc)"; fi
           n=$(find "$MM_SITE_DIR/data" -name index_entry.json 2>/dev/null | wc -l)
           echo "has_passes=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
           echo "passes ready: $n"; df -h "$MM_WORK_DIR" | tail -1
+
+      - name: Catch-up summary
+        if: always() && env.CATCHUP_DAYS != ''
+        run: python -m maritime_monitor.v2.catchup summary "$MM_WORK_DIR/catchup.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload pass folders
         if: steps.run.outputs.has_passes == 'true'
@@ -210,24 +262,50 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      - name: Upload pass state for the deploy job
+        if: github.event_name != 'workflow_dispatch' || inputs.rehearsal != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: pass-state
+          path: state/v2/passes.json
+          retention-days: 14
+
       - name: Commit pass state
         if: github.event_name != 'workflow_dispatch' || inputs.rehearsal != true
         env:
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          # Passes headed for the live site: the deploy job commits state only after the upload worked,
+          # so a failed deploy leaves them "to do" and the next run processes them again.
+          DEFER: ${{ steps.run.outputs.has_passes == 'true' && (github.event_name != 'workflow_dispatch' || ((inputs.deploy_target || 'production') == 'production' && !inputs.dry_run)) && '1' || '0' }}
         run: |
           if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push state)"; exit 0; fi
+          if [ "$DEFER" = 1 ]; then echo "state is committed by the deploy job after a successful upload"; exit 0; fi
           if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state/v2/passes.json
           git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          pushed=0
+          for _ in 1 2 3; do
+            if git pull --rebase -q && git push -q; then pushed=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
+
+      - name: Fail when no pass could be processed
+        if: steps.run.outputs.rc != '0' && steps.run.outputs.has_passes != 'true'
+        run: |
+          echo "::error::the process step exited ${{ steps.run.outputs.rc }} and produced no pass (see the process log)"
+          exit 1
 
   deploy:
     needs: process
     if: needs.process.outputs.has_passes == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || (inputs.deploy_target || 'production') != 'none')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write   # commit state/v2/passes.json after a successful production upload
     environment: ${{ ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || (inputs.deploy_target || 'production') == 'production') && 'production' || 'test' }}
     steps:
       - uses: actions/checkout@v4
@@ -268,13 +346,42 @@ jobs:
           MM_ALLOW_PRODUCTION: ${{ (github.event_name == 'workflow_dispatch' && inputs.rehearsal) && '0' || ((inputs.deploy_target || 'production') == 'production' && '1' || '0') }}
           APPLY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && '--apply' || '' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          # Data only (pass folders + data/index.json). Viewer files only with repo variable MM_DEPLOY_VIEWER=1.
+          MM_DEPLOY_VIEWER: ${{ vars.MM_DEPLOY_VIEWER == '1' && '1' || '0' }}
+          MM_PREVIEW_REMOTE: ${{ vars.MM_PREVIEW_REMOTE }}
         run: |
           mkdir -p "$MM_WORK_DIR/rehearsal"
+          viewer=()
+          if [ "$MM_DEPLOY_VIEWER" = 1 ]; then viewer=(--with-viewer); echo "MM_DEPLOY_VIEWER=1: viewer files are uploaded too"; fi
           if [ "$REHEARSAL" = 1 ]; then
-            python -m maritime_monitor.v2.deploy_sftp --rehearsal --apply --with-viewer --report "$MM_WORK_DIR/rehearsal/deploy.json"
+            python -m maritime_monitor.v2.deploy_sftp --rehearsal --apply "${viewer[@]}" --report "$MM_WORK_DIR/rehearsal/deploy.json"
           else
-            python -m maritime_monitor.v2.deploy_sftp --target "$TARGET" $APPLY
+            apply=()
+            if [ -n "$APPLY" ]; then apply=("$APPLY"); fi
+            python -m maritime_monitor.v2.deploy_sftp --target "$TARGET" "${apply[@]}" "${viewer[@]}"
           fi
+      - name: Download pass state
+        if: github.event_name != 'workflow_dispatch' || (inputs.rehearsal != true && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run)
+        uses: actions/download-artifact@v4
+        with:
+          name: pass-state
+          path: ${{ runner.temp }}/pass-state
+      - name: Commit pass state (after the live upload)
+        if: github.event_name != 'workflow_dispatch' || (inputs.rehearsal != true && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run)
+        run: |
+          cp "$RUNNER_TEMP/pass-state/passes.json" state/v2/passes.json
+          if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/v2/passes.json
+          git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
+          pushed=0
+          for _ in 1 2 3; do
+            if git pull --rebase -q && git push -q; then pushed=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
       - name: Upload rehearsal deploy report
         if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
         uses: actions/upload-artifact@v4
@@ -297,8 +404,9 @@ jobs:
     # (config/v2/pipeline.json alerts.enabled or repo variable MM_ALERTS=1).
     # Email stays off while alerts.email.enabled is false (Brevo account under review).
     # A Brevo HTTP 403 is logged inside the alerts module and does not fail this job.
-    needs: deploy
-    if: needs.deploy.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || ((inputs.deploy_target || 'production') == 'production' && !inputs.dry_run && (github.event_name != 'workflow_dispatch' || inputs.alerts)))
+    # Catch-up runs (window=catchup=...) never alert: old passes are not news.
+    needs: [check, deploy]
+    if: needs.deploy.result == 'success' && needs.check.outputs.catchup_days == '' && ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || ((inputs.deploy_target || 'production') == 'production' && !inputs.dry_run && (github.event_name != 'workflow_dispatch' || inputs.alerts)))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -363,7 +471,40 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state/v2/alerts_sent.json
           git commit -m "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          pushed=0
+          for _ in 1 2 3; do
+            if git pull --rebase -q && git push -q; then pushed=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/alerts_sent.json after 3 attempts"; exit 1; fi
+
+  notify-failure:
+    # One ntfy notice when any job of a scheduled or manual production run failed (not for rehearsals).
+    # Goes to the NTFY_TOPIC secret topic itself; subscribe to that topic name in the ntfy app to get it.
+    needs: [check, process, deploy, alerts]
+    if: failure() && !(github.event_name == 'workflow_dispatch' && inputs.rehearsal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send "MEM pipeline failed"
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then echo "::warning::NTFY_TOPIC secret is not set; no failure notice sent"; exit 0; fi
+          server="${NTFY_SERVER:-https://ntfy.sh}"
+          auth=()
+          if [ -n "$NTFY_TOKEN" ]; then auth=(-H "Authorization: Bearer $NTFY_TOKEN"); fi
+          curl -fsS -o /dev/null --retry 3 --max-time 30 \
+            -H "Title: MEM pipeline failed" -H "Priority: high" -H "Tags: warning" -H "Click: $RUN_URL" \
+            "${auth[@]}" \
+            -d "A $EVENT run of the Maritime Environmental Monitor pipeline failed. Run: $RUN_URL" \
+            "${server%/}/$NTFY_TOPIC"
+          echo "failure notice sent"
 
   summary:
     needs: [check, process, deploy, alerts]

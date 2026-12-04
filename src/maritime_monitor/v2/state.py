@@ -83,18 +83,23 @@ def pass_from_state(pid: str, rec: dict) -> dict:
     return d
 
 
-def _pending_ready(rec: dict, t_mid: str, now: datetime, max_retry_days: int) -> bool:
-    due = parse_utc(rec["retry_after_utc"]) <= now
+def _pending_ready(rec: dict, t_mid: str, now: datetime, max_retry_days: int, ignore_age: bool = False) -> bool:
+    due = parse_utc(rec.get("retry_after_utc") or t_mid) <= now
+    if ignore_age:
+        return due
     stale = parse_utc(t_mid) < now - timedelta(days=max_retry_days)
     return due and not stale
 
 
-def todo(state: dict, discovered: list[dict], now: datetime | None = None) -> list[dict]:
+def todo(state: dict, discovered: list[dict], now: datetime | None = None, catchup: bool = False) -> list[dict]:
     """Passes to process now: new ones first (newest first), then due ERA5 re-runs, then failed retries.
 
     Due ERA5 re-runs are taken from the state file as well as from the catalogue page, so a
     pending pass stays in the list until max_retry_days after t_mid. Re-runs are ordered by
     acquisition time, oldest first.
+
+    catchup=True (manual production catch-up) drops the max_retry_days limit, so a radar-only
+    pass of any age is re-run once its retry time has passed (ERA5 is out for old dates).
     """
     now = now or datetime.now(timezone.utc)
     max_retry = int(pipeline_cfg()["era5"]["max_retry_days"])
@@ -107,14 +112,14 @@ def todo(state: dict, discovered: list[dict], now: datetime | None = None) -> li
         rec = passes.get(pid)
         if rec is None:
             new.append(d)
-        elif rec["status"] == "era5_pending" and _pending_ready(rec, d["t_mid_utc"], now, max_retry):
+        elif rec["status"] == "era5_pending" and _pending_ready(rec, d["t_mid_utc"], now, max_retry, catchup):
             rerun.append(d)
         elif rec["status"] == "failed" and rec.get("attempts", 0) < MAX_ATTEMPTS:
             retry.append(d)
     for pid, rec in passes.items():
         if pid in seen or rec.get("status") != "era5_pending" or not rec.get("t_mid_utc"):
             continue
-        if _pending_ready(rec, rec["t_mid_utc"], now, max_retry):
+        if _pending_ready(rec, rec["t_mid_utc"], now, max_retry, catchup):
             rerun.append(pass_from_state(pid, rec))
     new.sort(key=lambda d: d["t_mid_utc"], reverse=True)
     rerun.sort(key=lambda d: d.get("t_mid_utc") or "")

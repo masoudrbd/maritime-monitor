@@ -123,6 +123,8 @@ def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_m
         print("ERA5: no CDS key configured (CDSAPI_KEY); using the radar-only fallback", flush=True)
         return [], REASON_UNAVAILABLE
     url, key = creds
+    if wait_minutes is None and os.environ.get("MM_ERA5_WAIT_MINUTES", "").strip():
+        wait_minutes = float(os.environ["MM_ERA5_WAIT_MINUTES"])  # catch-up runs use a shorter wait
     wait_s = 60.0 * (cfg["wait_minutes"] if wait_minutes is None else wait_minutes)
     files = []
     for i, req in enumerate(_requests_for(t_mid, cfg["area_nswe"], cfg["history_hours"])):

@@ -59,7 +59,7 @@ It reports observations only: possible slicks (low-backscatter features, not con
 | AIS matching (off by default) | `ais_match.py` | Works with any provider through adapters: `recorded_aisstream` (reference; reads the pass-window recordings in `data/ais/`), plus `vesselfinder` and `marinetraffic` stubs (key from `AIS_API_KEY`). Positions are interpolated to acquisition time per MMSI (linear, or dead reckoning within 10 min). Matching is one-to-one, nearest first, within 1 km. When AIS is off, every vessel gets `ais: {}` and the label "AIS not yet checked". |
 | Possible source | `attribution.py` | Strict rule: ≤ 1 km = high; ≤ 10 km and ±40° upwind = medium. |
 | Viewer layers | `web_radar.py`, `optical_s2.py`, `index_build.py` | Radar overlay (EPSG:3857 webp), footprint, `wind_era5.json`, Sentinel-2 L2A mosaic from Earth Search, and the `index.json` entry. |
-| Deploy | `deploy_sftp.py` | Separate job, data only: new pass folders first, then the merged `data/index.json` last. Scheduled runs deploy to production; the deploy is refused if the pass count would drop or the production index is unreadable. The viewer files are only uploaded by hand (`--with-viewer`). Replaced pass folders and the old index are kept as a run artifact; nothing is deleted and `.htaccess` is never touched. |
+| Deploy | `deploy_sftp.py` | Separate job, data only: new pass folders first, then the merged `data/index.json` last. Scheduled runs deploy to production; the deploy is refused if the pass count would drop or the production index is unreadable. The viewer files (index.html, js, css, vendor) are never uploaded by the workflow (scheduled, manual, catch-up or rehearsal) unless the repo variable `MM_DEPLOY_VIEWER` is `1`; by hand, `--with-viewer` also needs `MM_DEPLOY_VIEWER=1`. Passes are committed to `state/v2/passes.json` only after the live upload worked. Replaced pass folders and the old index are kept as a run artifact; nothing is deleted and `.htaccess` is never touched. |
 | Alerts | `alerts.py` | After a successful production deploy: passes that are new in the published `index.json` (before vs after) go out only if the largest slick candidate meets a subscriber tier (All ≥ 25 km², Medium ≥ 50 km², Large ≥ 75 km²; about 5.4, 3.3 and 2.3 passes a month on the 43-pass archive). Push: one ntfy topic per tier (`{NTFY_TOPIC}-all/medium/large`); a pass is posted to every tier it qualifies for. Email: one campaign per tier per run through Brevo (default; one contact list per tier, a contact on several lists gets only the lowest-bar digest) or Buttondown (alternative). A sent-log (`state/v2/alerts_sent.json`, seeded with all existing passes) prevents duplicates; radar-only passes use the same area bars, are labelled *preliminary*, and are not announced again after the ERA5 re-run. Push is on when `alerts.enabled` is true in `config/v2/pipeline.json`, unless the repo variable `MM_ALERTS` is `0` (`1` forces on). Email stays off while `alerts.email.enabled` is false (Brevo account under review); the Brevo lists and sender stay configured. A Brevo HTTP 403 is logged and does not fail the alerts job. |
 
 Run locally (no secrets printed; the work directory holds large rasters and is git-ignored):
@@ -88,11 +88,24 @@ python -m pytest -q tests/v2
 | `BREVO_API_KEY` (+ repo variable `BREVO_SENDER_EMAIL`, a verified Brevo sender) | alerts job (email campaigns to the three Brevo lists) | only for email alerts |
 | `BUTTONDOWN_API_KEY` | alternative email provider (config `alerts.email.provider`) | no |
 
-Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`, `MM_ALERTS` (1 = alerts on, 0 = off; overrides the config).
+Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`, `MM_ALERTS` (1 = alerts on, 0 = off; overrides the config), `MM_DEPLOY_VIEWER` (unset = data-only deploys; 1 = also upload the viewer files), `MM_PREVIEW_REMOTE` (rehearsal folder on the SFTP root; default `config/v2/pipeline.json` `deploy.preview_remote`; `skip` = no rehearsal upload; a missing folder is created data-only).
 Two environments exist, `test` and `production`. Scheduled runs deploy to `production` without a manual approval step, so no required reviewer is set on it.
 
 In a public repository, secrets stay encrypted. They are not passed to workflows started from forks, and GitHub masks them in logs.
 Do not add `pull_request_target` triggers. Keep `workflow_dispatch` restricted to collaborators (the default).
+
+### Catch-up (missing passes)
+
+Actions → *Maritime Environmental Monitor v2 pipeline* → Run workflow, with **rehearsal unchecked**, `deploy_target` = production,
+`dry_run` unchecked, `window` = `catchup=200` (look back 200 days) and `max_passes` = 15. The run processes every pass of
+the window that is not in `state/v2/passes.json`, plus radar-only passes whose ERA5 re-run is due (any age), up to `max_passes`
+(the 300-minute budget stops earlier if passes are slow). Each pass is merged into the live `data/index.json`; existing passes
+are never dropped. Catch-up passes send no push or email alerts. ERA5 requests wait at most 30 min in the CDS queue; a pass
+that times out is published radar-only and picked up again by the next catch-up run. The job summary ends with
+**Passes left: N**; run again with the same inputs until it says 0.
+
+Any failed job of a scheduled or manual production run posts one ntfy notice titled *MEM pipeline failed* with the run link
+to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics). Subscribe to that topic name to receive it.
 
 ### Runner limits (design)
 

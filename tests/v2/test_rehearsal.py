@@ -38,7 +38,7 @@ def test_dispatch_form_has_at_most_ten_inputs_and_rehearsal_defaults_on():
     assert len(inputs) <= 10
     assert list(inputs) == [
         "pass_id", "max_passes", "backend", "deploy_target", "dry_run", "rehearsal",
-        "rehearsal_clock", "test_email", "use_openeo", "alerts",
+        "window", "test_email", "use_openeo", "alerts",
     ]
     assert inputs["rehearsal"] == "true"
     assert "since_days" not in inputs and "simulate_now" not in inputs
@@ -72,6 +72,7 @@ def test_cron_is_unchanged_and_rehearsal_is_a_separate_group():
     assert "SKIPPED commit (rehearsal does not push state)" in WF
     assert "SKIPPED (would use openEO credits)" in WF
     assert "--rehearsal" in WF
+    assert "--rehearsal --apply --with-viewer" not in WF  # rehearsals deploy data only
 
 
 def test_rehearsal_destination_is_the_preview_folder_not_the_live_map(monkeypatch):
