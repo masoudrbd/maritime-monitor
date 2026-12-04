@@ -4,7 +4,8 @@ Order (so visitors never see a half-written pass):
   1. read remote data/index.json and index.html; back up those and any pass folder about to be replaced
   2. upload pass folders  data/<pass_id>/...
   3. upload data/index.json (merged)          <- the viewer only lists passes from here
-  4. upload index.html (new cache tag) last
+  4. upload index.html (new cache tag) last -- ONLY with with_viewer=True (--with-viewer). A data-only deploy
+     (the default, and what the workflow does) never touches index.html, css, js or vendor on the site.
 
 Safety:
   * default target is the test folder (/maritime-monitor-test); production needs target="production"
@@ -164,7 +165,7 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
     tag = tag or release_tag()
     html_tpl = (VIEWER_DIR / "index.html").read_text(encoding="utf-8")
     report = {"target": target, "remote": remote, "dry_run": dry_run, "tag": tag,
-              "passes": pass_ids, "n_files": len(files) + 2,
+              "passes": pass_ids, "n_files": len(files) + 1 + int(with_viewer), "viewer": "updated" if with_viewer else "untouched",
               "bytes": sum(p.stat().st_size for p, _ in files)}
     t, sftp = connect()
     try:
@@ -182,7 +183,7 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
         bdir.mkdir(parents=True, exist_ok=True)
         if old_index_txt:
             (bdir / "index.json").write_text(old_index_txt)
-        old_html = _get_text(sftp, f"{remote}/index.html")
+        old_html = _get_text(sftp, f"{remote}/index.html") if with_viewer else None
         if old_html:
             (bdir / "index.html").write_text(old_html)
         for pid in replaced:
@@ -200,8 +201,10 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
         _mkdir_p(sftp, f"{remote}/data")
         _put_atomic(sftp, None, f"{remote}/data/index.json",
                     json.dumps(new_index, ensure_ascii=False, separators=(",", ":")).encode())
-        _put_atomic(sftp, None, f"{remote}/index.html", render_index_html(html_tpl, tag).encode())
-        print(f"deployed {len(pass_ids)} pass(es), {len(files) + 2} files to {target} ({remote}), tag {tag}")
+        if with_viewer:
+            _put_atomic(sftp, None, f"{remote}/index.html", render_index_html(html_tpl, tag).encode())
+        print(f"deployed {len(pass_ids)} pass(es), {len(files) + 1 + int(with_viewer)} files to {target} ({remote}), "
+              f"viewer {'updated, tag ' + tag if with_viewer else 'untouched (data only)'}")
         return report
     finally:
         sftp.close()
