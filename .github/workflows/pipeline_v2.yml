@@ -47,12 +47,8 @@ on:
         description: "Manual rehearsal: process for real, deploy ONLY to the preview folder, send TEST notices, do not push state. Uncheck for a real manual deploy."
         type: boolean
         default: true
-      since_days:
-        description: "Rehearsal catalogue window in days. Empty means 21, so 20261126_S1D_R166_DES stays in range. Ignored unless rehearsal."
-        required: false
-        default: ""
-      simulate_now:
-        description: "Rehearsal clock, UTC (e.g. 2026-12-06T02:15:00Z). Empty means the real time. Ignored unless rehearsal."
+      rehearsal_clock:
+        description: "Rehearsal only. Empty = last 21 days and the real clock. Or since=21;now=2026-12-06T02:15:00Z (either part optional). Ignored on a real deploy."
         required: false
         default: ""
       test_email:
@@ -100,14 +96,14 @@ jobs:
         env:
           PASS_ID: ${{ inputs.pass_id }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
-          SIMULATE_NOW: ${{ inputs.simulate_now }}
-          SINCE_DAYS: ${{ inputs.since_days }}
+          REHEARSAL_CLOCK: ${{ inputs.rehearsal_clock }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           args=(discover --out "$RUNNER_TEMP/todo.json")
           if [ "$REHEARSAL" = 1 ]; then
-            args+=(--since-days "${SINCE_DAYS:-21}")
-            if [ -n "$SIMULATE_NOW" ]; then args+=(--now "$SIMULATE_NOW"); fi
+            mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
+            args+=(--since-days "${_clk[0]}")
+            if [ -n "${_clk[1]:-}" ]; then args+=(--now "${_clk[1]}"); fi
           fi
           python -m maritime_monitor.v2.run "${args[@]}"
           n=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$RUNNER_TEMP/todo.json")
@@ -157,8 +153,7 @@ jobs:
           BACKEND: ${{ inputs.backend || 'cdse_cog' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
-          SIMULATE_NOW: ${{ inputs.simulate_now }}
-          SINCE_DAYS: ${{ inputs.since_days }}
+          REHEARSAL_CLOCK: ${{ inputs.rehearsal_clock }}
           USE_OPENEO: ${{ inputs.use_openeo && '1' || '0' }}
         run: |
           set -o pipefail
@@ -176,8 +171,9 @@ jobs:
           if [ -n "$PASS_ID" ]; then args+=(--pass-id "$PASS_ID"); fi
           if [ "$REHEARSAL" = 1 ]; then
             mkdir -p "$MM_WORK_DIR/rehearsal"
-            args+=(--report "$MM_WORK_DIR/rehearsal/process.json" --since-days "${SINCE_DAYS:-21}")
-            if [ -n "$SIMULATE_NOW" ]; then args+=(--now "$SIMULATE_NOW"); fi
+            mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
+            args+=(--report "$MM_WORK_DIR/rehearsal/process.json" --since-days "${_clk[0]}")
+            if [ -n "${_clk[1]:-}" ]; then args+=(--now "${_clk[1]}"); fi
           fi
           python -m maritime_monitor.v2.run "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log" || echo "process exited non-zero"
           n=$(find "$MM_SITE_DIR/data" -name index_entry.json 2>/dev/null | wc -l)

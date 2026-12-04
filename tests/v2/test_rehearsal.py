@@ -10,6 +10,56 @@ WF = (REPO / ".github/workflows/pipeline_v2.yml").read_text()
 FOCUS = "20261126_S1D_R166_DES"
 
 
+def _dispatch_inputs(text: str) -> dict[str, str]:
+    """input name -> raw default text. No PyYAML: CI does not install it."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "workflow_dispatch:")
+    found: dict[str, str] = {}
+    current = None
+    in_inputs = False
+    for line in lines[start + 1:]:
+        if line.startswith("permissions:") or (line and not line.startswith((" ", "#"))):
+            break
+        if line.strip() == "inputs:":
+            in_inputs = True
+            continue
+        if not in_inputs:
+            continue
+        if line.startswith("      ") and not line.startswith("        ") and line.rstrip().endswith(":"):
+            current = line.strip()[:-1]
+            found[current] = ""
+        elif current and "default:" in line:
+            found[current] = line.split("default:", 1)[1].strip().strip("'\"")
+    return found
+
+
+def test_dispatch_form_has_at_most_ten_inputs_and_rehearsal_defaults_on():
+    inputs = _dispatch_inputs(WF)
+    assert len(inputs) <= 10
+    assert list(inputs) == [
+        "pass_id", "max_passes", "backend", "deploy_target", "dry_run", "rehearsal",
+        "rehearsal_clock", "test_email", "use_openeo", "alerts",
+    ]
+    assert inputs["rehearsal"] == "true"
+    assert "since_days" not in inputs and "simulate_now" not in inputs
+    assert "inputs.since_days" not in WF and "inputs.simulate_now" not in WF
+
+
+def test_rehearsal_clock_string_sets_the_window_and_the_pretend_time():
+    assert rehearsal.parse_rehearsal_clock("") == (None, "")
+    assert rehearsal.parse_rehearsal_clock("  ") == (None, "")
+    assert rehearsal.parse_rehearsal_clock("since=12") == (12, "")
+    assert rehearsal.parse_rehearsal_clock("now=2026-12-06T02:15:00Z") == (None, "2026-12-06T02:15:00Z")
+    assert rehearsal.parse_rehearsal_clock("since=21;now=2026-12-06T02:15:00Z") == (21, "2026-12-06T02:15:00Z")
+    assert rehearsal.parse_rehearsal_clock("now=2026-12-06T02:15:00Z;since=21") == (21, "2026-12-06T02:15:00Z")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("days=21")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("since=0")
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_clock("now=not-a-date")
+
+
 def test_cron_is_unchanged_and_rehearsal_is_a_separate_group():
     assert 'cron: "30 4 * * *"' in WF
     assert 'cron: "30 16 * * *"' in WF
