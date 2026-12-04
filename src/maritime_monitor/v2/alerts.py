@@ -10,7 +10,9 @@ Channels
   email  one digest per qualifying tier through a provider adapter. Brevo (default): one contact list per tier,
          one campaign per tier per run; a contact on several tier lists gets only the lowest-bar digest.
          Buttondown (alternative): tag-filtered, or one Medium digest to the whole list without the tagging add-on.
-         Off until the provider key exists (BREVO_API_KEY). At least 20 hours between email runs.
+         Off until alerts.email.enabled is true and the provider key exists (BREVO_API_KEY).
+         A provider HTTP 403 (Brevo account under review) is logged and does not fail the run.
+         At least 20 hours between email runs.
 
 Secrets are read from the environment and are never printed or logged.
 """
@@ -30,9 +32,9 @@ SENT_LOG = STATE_DIR / "alerts_sent.json"
 DEFAULT_SITE = "https://masoudbanafsheh.com/wp-content/maritime-monitor/"
 DISCLAIMER = "Observations from satellite radar, not confirmed."
 DEFAULT_TIERS = (
-    {"id": "all", "label": "All substantial", "min_area_km2": 20, "tag": "mem-all"},
+    {"id": "all", "label": "All", "min_area_km2": 25, "tag": "mem-all"},
     {"id": "medium", "label": "Medium and large", "min_area_km2": 50, "tag": "mem-medium"},
-    {"id": "large", "label": "Large", "min_area_km2": 100, "tag": "mem-large"},
+    {"id": "large", "label": "Large", "min_area_km2": 75, "tag": "mem-large"},
 )
 TIER_ORDER = ("all", "medium", "large")  # lowest bar first
 
@@ -408,7 +410,14 @@ class Brevo(EmailProvider):
             try:
                 r = http.get(f"{self.base}{path}", params={"limit": 50, "offset": offset}, headers=self._h(env), timeout=30)
             except Exception as e:  # noqa: BLE001
-                print(f"alerts: brevo GET {path} failed: {type(e).__name__}")
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if status == 403:
+                    print(f"alerts: brevo GET {path} -> HTTP 403; email skipped, continuing")
+                else:
+                    print(f"alerts: brevo GET {path} failed: {type(e).__name__}")
+                return None
+            if r.status_code == 403:
+                print(f"alerts: brevo GET {path} -> HTTP 403; email skipped, continuing")
                 return None
             if not (200 <= r.status_code < 300):
                 print(f"alerts: brevo GET {path} -> HTTP {r.status_code}")
@@ -423,7 +432,14 @@ class Brevo(EmailProvider):
         try:
             r = http.post(f"{self.base}{path}", json=body, headers=self._h(env), timeout=30)
         except Exception as e:  # noqa: BLE001
-            print(f"alerts: brevo POST {path} failed: {type(e).__name__}")
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status == 403:
+                print(f"alerts: brevo POST {path} -> HTTP 403; email skipped, continuing")
+            else:
+                print(f"alerts: brevo POST {path} failed: {type(e).__name__}")
+            return None
+        if r.status_code == 403:
+            print(f"alerts: brevo POST {path} -> HTTP 403; email skipped, continuing")
             return None
         if not (200 <= r.status_code < 300):
             code = ""
@@ -511,11 +527,16 @@ class Brevo(EmailProvider):
         try:
             r = http.post(f"{self.base}/emailCampaigns/{cid}/sendNow", headers=self._h(env), timeout=30)
         except Exception as e:  # noqa: BLE001
-            print(f"alerts: brevo sendNow failed: {type(e).__name__}")
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status == 403:
+                print("alerts: brevo sendNow -> HTTP 403; email skipped, continuing")
+            else:
+                print(f"alerts: brevo sendNow failed: {type(e).__name__}")
             r = None
         good = r is not None and 200 <= r.status_code < 300
         if r is not None:
-            print(f"alerts: brevo sendNow [{tier['id']}] -> HTTP {r.status_code}")
+            extra = "; email skipped, continuing" if r.status_code == 403 else ""
+            print(f"alerts: brevo sendNow [{tier['id']}] -> HTTP {r.status_code}{extra}")
         if not good:  # do not leave a draft behind; the next run retries
             try:
                 http.delete(f"{self.base}/emailCampaigns/{cid}", headers=self._h(env), timeout=30)
@@ -629,6 +650,65 @@ PROVIDERS = {"brevo": Brevo, "buttondown": Buttondown}
 
 # ----------------------------------------------------------------------------- orchestration
 
+def _deliver_email(log, cfg, e_cfg, all_tiers, max_age, now, site, rep, *, dry_run, env, http) -> None:
+    """One digest per tier (lowest bar first). A contact on several tiers gets only the lowest.
+
+    Unexpected errors propagate. run_alerts catches them so a provider failure, including a
+    Brevo HTTP 403 while the account is under review, is logged and does not fail the job.
+    """
+    prov = PROVIDERS.get(e_cfg.get("provider", "brevo"))()
+    if not prov.available(env):
+        rep["notes"].append(f"email: {prov.name} key not set; skipped")
+        return
+    default_tid = e_cfg.get("default_tier", "medium")
+    last = log.get("email_last_sent_utc")
+    gap = timedelta(hours=float(e_cfg.get("min_hours_between", 20)))
+    pending_by_tier = {t["id"]: pending(log, "email", t["id"], max_age, now) for t in all_tiers}
+    n_wait = sum(len(v) for v in pending_by_tier.values())
+    if n_wait == 0:
+        return
+    if last and now - parse_utc(last) < gap:
+        rep["notes"].append(f"email: last digest {last}; {n_wait} pass-tier(s) wait for the next digest")
+        return
+    if dry_run:  # no network in a dry run: pretend per-tier audiences exist where the provider supports them
+        ctx = None if prov.whole_list_fallback else {
+            "lists": {t["id"]: 0 for t in all_tiers}, "sender": "dry-run", "sender_name": PRODUCT}
+    else:
+        ctx = prov.prepare(all_tiers, cfg, http=http, env=env)
+    if ctx is None and not prov.whole_list_fallback:
+        rep["notes"].append(f"email: {prov.name} audiences unavailable; skipped (retried next run)")
+        plan = []
+    elif ctx is None:
+        rep["notes"].append(
+            f"email: per-tier audiences unavailable on {prov.name}; sending one digest at the "
+            f"'{default_tid}' tier to the whole list")
+        plan = [tier_by_id(cfg, default_tid)]
+    else:
+        rep["per_tier_audience"] = True
+        plan = list(all_tiers)  # lowest bar first
+    sent_any = False
+    ids_pending = [t["id"] for t in all_tiers if pending_by_tier[t["id"]]]
+    for t in plan:
+        todo = pending_by_tier.get(t["id"]) or []
+        if not todo:
+            continue
+        exclude = [x for x in ids_pending if x != t["id"] and
+                   float(tier_by_id(cfg, x)["min_area_km2"]) < float(t["min_area_km2"])] if ctx else []
+        subject, body = email_message(todo, site, t)
+        item = {"tier": t["id"], "subject": subject, "body": body, "passes": [r["pass_id"] for r in todo],
+                "exclude_tiers": exclude}
+        rep["email"].append(item)
+        if not dry_run:
+            html = email_html(todo, site, t)
+            if prov.send_tier(t, subject, body, html, cfg, ctx, exclude, http=http, env=env):
+                ts = utc_now_iso()
+                for r in todo:
+                    r.setdefault("email", {})[t["id"]] = ts
+                sent_any = True
+    if sent_any:
+        log["email_last_sent_utc"] = utc_now_iso()
+
+
 def alerts_enabled(cfg: dict, env=None) -> bool:
     env = os.environ if env is None else env
     v = env.get("MM_ALERTS", "").strip()
@@ -688,60 +768,22 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
                         if good:
                             rec.setdefault("ntfy", {})[t["id"]] = utc_now_iso()
 
-    # ---- email: one digest per tier (lowest bar first); a contact on several tiers gets only the lowest
+    # ---- email: one digest per tier (lowest bar first); a contact on several tiers gets only the lowest.
+    # A Brevo 403 (account under review) or any other email error is logged and does not fail the job.
     e_cfg = cfg.get("email", {})
-    if e_cfg.get("enabled", True):
-        prov = PROVIDERS.get(e_cfg.get("provider", "brevo"))()
-        if not prov.available(env):
-            rep["notes"].append(f"email: {prov.name} key not set; skipped")
-        else:
-            default_tid = e_cfg.get("default_tier", "medium")
-            last = log.get("email_last_sent_utc")
-            gap = timedelta(hours=float(e_cfg.get("min_hours_between", 20)))
-            pending_by_tier = {t["id"]: pending(log, "email", t["id"], max_age, now) for t in all_tiers}
-            n_wait = sum(len(v) for v in pending_by_tier.values())
-            if n_wait == 0:
-                pass
-            elif last and now - parse_utc(last) < gap:
-                rep["notes"].append(f"email: last digest {last}; {n_wait} pass-tier(s) wait for the next digest")
+    if not e_cfg.get("enabled", True):
+        rep["notes"].append("email: disabled in config; skipped")
+    else:
+        try:
+            _deliver_email(log, cfg, e_cfg, all_tiers, max_age, now, site, rep,
+                           dry_run=dry_run, env=env, http=http)
+        except Exception as exc:  # noqa: BLE001
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status == 403:
+                print("alerts: email HTTP 403; skipped, continuing")
             else:
-                if dry_run:  # no network in a dry run: pretend per-tier audiences exist where the provider supports them
-                    ctx = None if prov.whole_list_fallback else {
-                        "lists": {t["id"]: 0 for t in all_tiers}, "sender": "dry-run", "sender_name": PRODUCT}
-                else:
-                    ctx = prov.prepare(all_tiers, cfg, http=http, env=env)
-                if ctx is None and not prov.whole_list_fallback:
-                    rep["notes"].append(f"email: {prov.name} audiences unavailable; skipped (retried next run)")
-                    plan = []
-                elif ctx is None:
-                    rep["notes"].append(
-                        f"email: per-tier audiences unavailable on {prov.name}; sending one digest at the "
-                        f"'{default_tid}' tier to the whole list")
-                    plan = [tier_by_id(cfg, default_tid)]
-                else:
-                    rep["per_tier_audience"] = True
-                    plan = list(all_tiers)  # lowest bar first
-                sent_any = False
-                ids_pending = [t["id"] for t in all_tiers if pending_by_tier[t["id"]]]
-                for t in plan:
-                    todo = pending_by_tier.get(t["id"]) or []
-                    if not todo:
-                        continue
-                    exclude = [x for x in ids_pending if x != t["id"] and
-                               float(tier_by_id(cfg, x)["min_area_km2"]) < float(t["min_area_km2"])] if ctx else []
-                    subject, body = email_message(todo, site, t)
-                    item = {"tier": t["id"], "subject": subject, "body": body, "passes": [r["pass_id"] for r in todo],
-                            "exclude_tiers": exclude}
-                    rep["email"].append(item)
-                    if not dry_run:
-                        html = email_html(todo, site, t)
-                        if prov.send_tier(t, subject, body, html, cfg, ctx, exclude, http=http, env=env):
-                            ts = utc_now_iso()
-                            for r in todo:
-                                r.setdefault("email", {})[t["id"]] = ts
-                            sent_any = True
-                if sent_any:
-                    log["email_last_sent_utc"] = utc_now_iso()
+                print(f"alerts: email failed ({type(exc).__name__}); skipped, continuing")
+            rep["notes"].append("email: skipped after an error; job continues")
     return rep
 
 

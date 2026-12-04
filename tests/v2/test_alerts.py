@@ -341,12 +341,24 @@ def test_load_areas_from_geojson(tmp_path):
     assert alerts.load_areas(e, data_dir=tmp_path) == [21.5, 8.0]
 
 
-def test_config_tiers_default_and_off():
+def test_config_tiers_ntfy_on_email_off_and_fallback_matches():
     c = pipeline_cfg()["alerts"]
-    assert c["enabled"] is False
+    assert c["enabled"] is True
+    assert c["ntfy"]["enabled"] is True
+    assert c["email"]["enabled"] is False
     assert [t["min_area_km2"] for t in c["tiers"]] == [25, 50, 75]
+    assert [t["min_area_km2"] for t in alerts.DEFAULT_TIERS] == [25, 50, 75]
+    assert [t["id"] for t in alerts.tiers_cfg({})] == ["all", "medium", "large"]
     assert c["email"]["provider"] == "brevo" and c["email"]["default_tier"] == "medium"
     assert c["preliminary_area_factor"] == 1.0
+    # The committed config sends push and does not call Brevo, even when the key is present.
+    http = BrevoFake()
+    rep, log = run(index(OLD), index(OLD, NEW), cfg=c, env=ENV_BREVO, http=http)
+    assert ntfy_posts(http)
+    assert http.posts("/emailCampaigns") == []
+    assert any("disabled" in n for n in rep["notes"])
+    assert log["passes"][NEW["pass_id"]]["ntfy"]["all"]
+    assert log["passes"][NEW["pass_id"]]["email"] == {}
 
 
 # ----------------------------------------------------------------------------- Brevo adapter
@@ -452,6 +464,84 @@ def test_brevo_send_failure_deletes_draft_and_retries_next_run():
     assert len(http2.posts("/sendNow")) == 2
 
 
+def _brevo_cfg_with_lists():
+    cfg = json.loads(json.dumps(CFG_BREVO))
+    cfg["email"]["enabled"] = True
+    cfg["email"]["brevo"]["list_ids"] = {"all": 4, "medium": 5, "large": 6}
+    return cfg
+
+
+class _NtfyOkBrevo403(BrevoFake):
+    """ntfy accepts the push; every Brevo call is the account-under-review 403."""
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        return Resp(403, {"code": "permission_denied", "message": "account under review"})
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append(("POST", url, json, headers))
+        if "ntfy.sh" in url:
+            return Resp(200, {})
+        return Resp(403, {"code": "permission_denied", "message": "account under review"})
+
+
+def test_brevo_403_is_logged_and_ntfy_still_sends(capsys):
+    http = _NtfyOkBrevo403()
+    log = alerts.load_log(path=Path("/nonexistent"))
+    rep = alerts.run_alerts(index(OLD), index(OLD, NEW), _brevo_cfg_with_lists(), log,
+                            env=ENV_BREVO, http=http, now=NOW, site_url=SITE)
+    assert ntfy_posts(http)
+    rec = log["passes"][NEW["pass_id"]]
+    assert rec["ntfy"]["all"] and rec["email"] == {}
+    assert not log.get("email_last_sent_utc")
+    out = capsys.readouterr().out
+    assert "HTTP 403" in out and "continuing" in out
+    assert "brevo-key-x" not in out
+    assert "permission_denied" not in out
+
+
+def test_brevo_403_exception_does_not_fail_the_run(capsys):
+    class Http(BrevoFake):
+        def post(self, url, json=None, headers=None, timeout=None):
+            self.calls.append(("POST", url, json, headers))
+            if "ntfy.sh" in url:
+                return Resp(200, {})
+            err = RuntimeError("account under review")
+            err.response = Resp(403, {"code": "permission_denied"})
+            raise err
+
+    http = Http()
+    log = alerts.load_log(path=Path("/nonexistent"))
+    rep = alerts.run_alerts(index(OLD), index(OLD, NEW), _brevo_cfg_with_lists(), log,
+                            env=ENV_BREVO, http=http, now=NOW, site_url=SITE)
+    assert ntfy_posts(http)
+    rec = log["passes"][NEW["pass_id"]]
+    assert rec["ntfy"]["all"] and rec["email"] == {}
+    out = capsys.readouterr().out
+    assert "HTTP 403" in out and "continuing" in out
+    assert "account under review" not in out and "brevo-key-x" not in out
+
+
+def test_email_error_after_ntfy_is_logged_and_run_continues(capsys, monkeypatch):
+    def boom(*_a, **_k):
+        err = RuntimeError("template failed")
+        err.response = Resp(403, {"code": "permission_denied"})
+        raise err
+
+    monkeypatch.setattr(alerts, "email_message", boom)
+    http = FakeHttp()
+    log = alerts.load_log(path=Path("/nonexistent"))
+    rep = alerts.run_alerts(index(OLD), index(OLD, NEW), _brevo_cfg_with_lists(), log,
+                            env=ENV_BREVO, http=http, now=NOW, site_url=SITE)
+    assert ntfy_posts(http)
+    rec = log["passes"][NEW["pass_id"]]
+    assert rec["ntfy"]["all"] and rec["email"] == {}
+    out = capsys.readouterr().out
+    assert "HTTP 403" in out and "continuing" in out
+    assert "template failed" not in out and "brevo-key-x" not in out
+    assert any("job continues" in n for n in rep["notes"])
+
+
 def test_brevo_email_gap_defers():
     log = alerts.load_log(path=Path("/nonexistent"))
     log["email_last_sent_utc"] = (NOW - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -465,6 +555,22 @@ def test_md_to_html_subset_and_escape():
     html = alerts.md_to_html("Hello **bold** <b>x</b>\n\n- [Open](https://e.test/#a)\n- two")
     assert "<strong>bold</strong>" in html and "&lt;b&gt;" in html
     assert '<li><a href="https://e.test/#a">Open</a></li>' in html and html.count("<li>") == 2
+
+
+def test_seeded_baseline_passes_are_not_a_backlog():
+    """Every pass already in the state log is baseline, so enabling alerts sends nothing for them."""
+    from maritime_monitor.v2.settings import STATE_DIR
+
+    log = alerts.load_log()
+    state = json.loads((STATE_DIR / "passes.json").read_text())
+    assert set(log["passes"]) == set(state["passes"])
+    assert log["passes"] and all(r.get("skipped") == "baseline" for r in log["passes"].values())
+    http = FakeHttp()
+    published = index(*({"pass_id": pid, "date_utc": rec.get("date_utc") or rec.get("t_mid_utc") or "2026-06-01T00:00:00Z",
+                         "areas_km2": [120.0]} for pid, rec in log["passes"].items()))
+    rep, _ = run(index(), published, log=log, http=http)
+    assert rep["new"]
+    assert [c for c in http.calls if c[0] == "POST"] == []
 
 
 def test_seed_marks_all_passes_so_only_new_ones_alert():
