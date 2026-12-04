@@ -24,8 +24,8 @@
     "all_touched": false
   },
   "sources": {
-    "osm_land_polygons": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/mask_sources/land-polygons-split-4326.zip",
-    "jrc_gsw_occurrence": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/mask_sources/occurrence_50E_30Nv1_4_2021.tif",
+    "osm_land_polygons": "<local>/MaritimeMonitor/static_structures/mask_sources/land-polygons-split-4326.zip",
+    "jrc_gsw_occurrence": "<local>/MaritimeMonitor/static_structures/mask_sources/occurrence_50E_30Nv1_4_2021.tif",
     "intertidal_pixels_in_strip": 2681741,
     "mangrove_counts": {
       "persian_gulf_geojson_osm": 11,
@@ -41,7 +41,7 @@
   },
   "rasters": {
     "core_20m": {
-      "path": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/masks/landmask_core_20m.tif",
+      "path": "<local>/MaritimeMonitor/static_structures/masks/landmask_core_20m.tif",
       "bytes": 1867405,
       "width": 23587,
       "height": 20592,
@@ -64,7 +64,7 @@
       "proc_bbox_excluded_px": 247401790
     },
     "buffer200_20m": {
-      "path": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/masks/landmask_buffer200_20m.tif",
+      "path": "<local>/MaritimeMonitor/static_structures/masks/landmask_buffer200_20m.tif",
       "bytes": 1683916,
       "width": 23587,
       "height": 20592,
@@ -87,5 +87,5 @@
       "proc_bbox_excluded_px": 250263239
     }
   },
-  "quicklook_png": "/Users/masoudbanafsheh/Documents/MaritimeMonitor/static_structures/logs/landmask_expanded.png"
+  "quicklook_png": "<local>/MaritimeMonitor/static_structures/logs/landmask_expanded.png"
 }

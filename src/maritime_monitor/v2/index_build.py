@@ -22,6 +22,9 @@ def build_entry(pid: str, t_mid_utc: str, pass_dir: Path, model_src: str) -> dic
     n_src = sum(1 for f in slicks if ((f["properties"].get("likely_source") or {}).get("level") or "none") != "none")
     e = {
         "pass_id": pid,
+        # revision of this pass's files; the viewer adds it to their URLs so a re-processed pass
+        # (e.g. the ERA5 re-run) is not served from the host's edge cache
+        "rev": utc_now_iso().replace("-", "").replace(":", "")[:15],
         "date_utc": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "date_rome": rome_long,
         "date_rome_short": rome_short,

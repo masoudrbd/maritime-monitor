@@ -11,15 +11,22 @@
   var cfg = window.MEM_CONFIG || { dataBase: "./data" };
   var DATA = (cfg.dataBase || "./data").replace(/\/+$/, "");
 
-  var CACHE = window.MEM_CACHE || "r2a";
+  var CACHE = window.MEM_CACHE || "r3-20261204";
   function assetUrl(path) {
     if (!path) return path;
     if (/^https?:/i.test(path)) {
       return path + (path.indexOf("?") >= 0 ? "&" : "?") + "v=" + encodeURIComponent(CACHE);
     }
     var rel = path.replace(/^\/+/, "");
-    return DATA + "/" + rel + (rel.indexOf("?") >= 0 ? "&" : "?") + "v=" + encodeURIComponent(CACHE);
+    var q = "v=" + encodeURIComponent(CACHE);
+    /* The host's edge cache keys on the full URL, so files that are rewritten in place get a changing key:
+       index.json a 10-minute bucket, a pass's files the pass revision written by the pipeline. */
+    if (rel === "index.json") q += "&t=" + Math.floor(Date.now() / 600000);
+    var pid = rel.split("/")[0];
+    if (PASS_REV[pid]) q += "&r=" + encodeURIComponent(PASS_REV[pid]);
+    return DATA + "/" + rel + (rel.indexOf("?") >= 0 ? "&" : "?") + q;
   }
+  var PASS_REV = {};
 
 
   var state = {
@@ -585,7 +592,7 @@
 
   function popupHtml(props) {
     var area = props.area_km2 != null ? fmtNum(props.area_km2, 2) + " km²" : "—";
-    var wind = "—";
+    var wind = props.wind_flag === "ERA5_not_yet_available" ? "ERA5 not yet available (radar-only check)" : "—";
     if (props.wind_ms != null) {
       wind = fmtNum(props.wind_ms, 1) + " m/s";
       var from = compass(props.wind_from_deg);
@@ -1175,6 +1182,7 @@
     fetchJson(assetUrl("index.json")).then(function (idx) {
       state.index = idx;
       state.runs = idx.passes || [];
+      state.runs.forEach(function (r) { if (r.rev) PASS_REV[r.pass_id] = r.rev; });
       fillSelect();
       var i = defaultIndex();
       var params = new URLSearchParams(location.search);

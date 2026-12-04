@@ -51,6 +51,8 @@
  "deploy": {
   "default_remote": "/maritime-monitor-test",
   "production_remote": "/maritime-monitor",
+  "min_passes_production": 41,
+  "scheduled_target": "production",
   "upload_last": [
    "data/index.json",
    "index.html"

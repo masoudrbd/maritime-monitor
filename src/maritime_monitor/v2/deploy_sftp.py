@@ -11,6 +11,7 @@ Safety:
   * default target is the test folder (/maritime-monitor-test); production needs target="production"
     AND MM_ALLOW_PRODUCTION=1 (set by the workflow only for the manual production input)
   * never uploads .htaccess / .env / .sftp.env, never deletes remote files
+  * refuses when the pass count would drop or the production index is missing (check_index)
   * host, port, user and password come from the environment (GitHub secrets); nothing secret is printed
   * optional SFTP_HOST_KEY ("ssh-ed25519 AAAA...") pins the server key; SFTP_CONNECT_IP overrides DNS
 """
@@ -137,6 +138,24 @@ def _put_atomic(sftp, local: Path | None, remote: str, data: bytes | None = None
     sftp.posix_rename(tmp, remote)
 
 
+def check_index(target: str, old_index: dict | None, new_index: dict) -> None:
+    """Refuse a deploy that would make the site worse: a missing/unreadable remote index on production,
+    fewer passes than before, or fewer than deploy.min_passes_production on production."""
+    before = len((old_index or {}).get("passes", []))
+    after = len(new_index.get("passes", []))
+    if target == "production":
+        if old_index is None:
+            raise DeployError("production data/index.json missing or unreadable; refusing to write a new one")
+        floor = int(pipeline_cfg().get("deploy", {}).get("min_passes_production", 1))
+        if after < floor:
+            raise DeployError(f"new index has {after} passes < min_passes_production {floor}")
+    if after < before:
+        raise DeployError(f"pass count would drop from {before} to {after}")
+    for p in new_index.get("passes", []):
+        if not p.get("pass_id") or not (p.get("files") or {}).get("slicks"):
+            raise DeployError(f"index entry without pass_id/files: {str(p)[:80]}")
+
+
 def plan(site_dir: Path, pass_ids: list[str], with_viewer: bool) -> list[tuple[Path, str]]:
     """(local file, path relative to the remote root) in upload order, index files excluded."""
     out: list[tuple[Path, str]] = []
@@ -176,6 +195,7 @@ def deploy(site_dir: Path, pass_ids: list[str], target: str = "test", remote: st
         report["passes_after"] = len(new_index["passes"])
         replaced = [pid for pid in pass_ids if _exists(sftp, f"{remote}/data/{pid}")]
         report["replaced_passes"] = replaced
+        check_index(target, old_index, new_index)
         if dry_run:
             print(json.dumps(report, indent=1))
             return report

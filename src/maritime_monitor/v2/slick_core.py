@@ -1,4 +1,4 @@
-"""Maritime Environmental Monitor - slick dark-spot detector v2 (S2 ancillary grids + S3 detection).
+"""Maritime Environmental Monitor - low-backscatter slick detection v2 (S2 ancillary grids + S3 detection).
 
 S2 (per pass, 400 m grid): incidence angle and NESZ from the Sentinel-1 annotation / noise / calibration XMLs,
 a CMOD5.n wind proxy (direction assumed, see README), land mask + 200 m buffer, and an 'assessable' mask

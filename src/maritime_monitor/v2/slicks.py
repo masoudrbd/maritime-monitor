@@ -5,7 +5,7 @@ is segmented once with the all-sea + NESZ gate; gate C then decides which region
 (era5_gates_run.py). Official C rule (export_gate_c.py): area >= 1 km2, contrast >= 4 dB,
 NESZ margin >= 0 dB, assessable fraction (gate C) >= 0.5.
 
-Wording: "possible slick (SAR dark feature); not confirmed oil".
+Wording: "possible slick (low-backscatter feature); not confirmed oil".
 """
 from __future__ import annotations
 
@@ -164,9 +164,9 @@ def export_gate_c(pid: str, dest: Path) -> dict:
         f = feature_of(poly, props)
         if f:
             feats.append(f)
-    meta = {"pass_id": pid, "gate": "C", "detector": "v2 dark-spot, hybrid wind gate C", "data_status": "gate_c",
+    meta = {"pass_id": pid, "gate": "C", "detector": "v2 low-backscatter slick detection, hybrid wind gate C", "data_status": "gate_c",
             "n_features": len(feats), "model_src": model_src,
-            "wording": "possible slick (SAR dark feature); not confirmed oil"}
+            "wording": "possible slick (low-backscatter feature); not confirmed oil"}
     if model_src.startswith("radar_only"):
         meta["wind_note"] = "ERA5 not yet released: gate C reduces to the radar-only gate A; re-processed when ERA5 arrives."
     fc = {"type": "FeatureCollection", "features": feats, "properties": meta}

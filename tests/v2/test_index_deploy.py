@@ -4,7 +4,8 @@ from maritime_monitor.v2 import deploy_sftp, index_build, notify
 
 
 def _entry(pid, t):
-    return {"pass_id": pid, "date_utc": t, "counts": {"slicks": 2, "slicks_with_source": 1, "ships": 10}, "model_src": "ERA5"}
+    return {"pass_id": pid, "date_utc": t, "counts": {"slicks": 2, "slicks_with_source": 1, "ships": 10}, "model_src": "ERA5",
+            "files": {"slicks": f"{pid}/slicks_attributed.geojson"}}
 
 
 def test_merge_index_inserts_replaces_and_sorts():
@@ -122,3 +123,16 @@ def test_data_only_deploy_keeps_old_passes_and_viewer(tmp_path, monkeypatch):
     assert fake.puts[-1] == f"{remote}/data/index.json"  # index.json uploaded last
     assert fake.files[f"{remote}/data/A/x.json"] == b"1"  # nothing deleted
     assert (tmp_path / "bk" / "index.json").exists()
+
+
+def test_check_index_refuses_drops_and_missing_production_index(monkeypatch):
+    import pytest
+    one = {"passes": [_entry("A", "2026-11-18T14:00:00Z")]}
+    two = {"passes": [_entry("A", "2026-11-18T14:00:00Z"), _entry("B", "2026-11-20T02:14:44Z")]}
+    deploy_sftp.check_index("test", two, two)
+    with pytest.raises(deploy_sftp.DeployError):
+        deploy_sftp.check_index("test", two, one)
+    with pytest.raises(deploy_sftp.DeployError):
+        deploy_sftp.check_index("production", None, two)
+    with pytest.raises(deploy_sftp.DeployError):  # below min_passes_production (41)
+        deploy_sftp.check_index("production", two, two)
