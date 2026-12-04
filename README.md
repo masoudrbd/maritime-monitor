@@ -60,7 +60,7 @@ It reports observations only: possible slicks (low-backscatter features, not con
 | Possible source | `attribution.py` | Strict rule: ≤ 1 km = high; ≤ 10 km and ±40° upwind = medium. |
 | Viewer layers | `web_radar.py`, `optical_s2.py`, `index_build.py` | Radar overlay (EPSG:3857 webp), footprint, `wind_era5.json`, Sentinel-2 L2A mosaic from Earth Search, and the `index.json` entry. |
 | Deploy | `deploy_sftp.py` | Separate job, data only: new pass folders first, then the merged `data/index.json` last. Scheduled runs deploy to production; the deploy is refused if the pass count would drop or the production index is unreadable. The viewer files are only uploaded by hand (`--with-viewer`). Replaced pass folders and the old index are kept as a run artifact; nothing is deleted and `.htaccess` is never touched. |
-| Notify | `notify.py` | ntfy stub, disabled in `config/v2/pipeline.json` (`notify.enabled=false`). Email to subscribers comes later. |
+| Alerts | `alerts.py` | After a successful production deploy: passes that are new in the published `index.json` (before vs after) go out only if the largest slick candidate meets a subscriber tier (All ≥ 25 km², Medium ≥ 50 km², Large ≥ 75 km²; about 5.4, 3.3 and 2.3 passes a month on the 43-pass archive). Push: one ntfy topic per tier (`{NTFY_TOPIC}-all/medium/large`); a pass is posted to every tier it qualifies for. Email: one campaign per tier per run through Brevo (default; one contact list per tier, a contact on several lists gets only the lowest-bar digest) or Buttondown (alternative). A sent-log (`state/v2/alerts_sent.json`, seeded with all existing passes) prevents duplicates; radar-only passes use the same area bars, are labelled *preliminary*, and are not announced again after the ERA5 re-run. Off until `alerts.enabled` is true in `config/v2/pipeline.json` or the repo variable `MM_ALERTS=1`; email additionally needs `BREVO_API_KEY`. |
 
 Run locally (no secrets printed; the work directory holds large rasters and is git-ignored):
 
@@ -84,9 +84,11 @@ python -m pytest -q tests/v2
 | `SFTP_HOST_KEY` | pins the server key (`ssh-ed25519 AAAA…` line) | recommended |
 | `AIS_API_KEY` | AIS provider adapter (vesselfinder / marinetraffic), when AIS matching is enabled | no |
 | `AISSTREAM_API_KEY` | pass-window recorder (`ais_record.yml`, zone `mem_v2_footprints` = full R057/R166 box) | only for recording |
-| `NTFY_TOPIC` (+ optional `NTFY_SERVER`, `NTFY_TOKEN`) | notify job | only when notifications are enabled |
+| `NTFY_TOPIC` (+ optional `NTFY_SERVER`, `NTFY_TOKEN`) | alerts job (push). `NTFY_TOPIC` is the topic *base*; the three public topics are `{base}-all`, `{base}-medium`, `{base}-large`. The name is public by design (subscribers need it) | only when alerts are enabled |
+| `BREVO_API_KEY` (+ repo variable `BREVO_SENDER_EMAIL`, a verified Brevo sender) | alerts job (email campaigns to the three Brevo lists) | only for email alerts |
+| `BUTTONDOWN_API_KEY` | alternative email provider (config `alerts.email.provider`) | no |
 
-Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`.
+Repository variables (not secret): `MM_READ_WORKERS` (default 2), `MM_ALLOW_OPENEO` (unset = openEO blocked), `MM_SITE_URL`, `MM_ALERTS` (1 = alerts on, 0 = off; overrides the config).
 Two environments exist, `test` and `production`. Scheduled runs deploy to `production` without a manual approval step, so no required reviewer is set on it.
 
 In a public repository, secrets stay encrypted. They are not passed to workflows started from forks, and GitHub masks them in logs.

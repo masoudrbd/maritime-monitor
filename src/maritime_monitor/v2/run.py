@@ -3,7 +3,7 @@
   python -m maritime_monitor.v2.run discover            # list new / due passes (no login needed)
   python -m maritime_monitor.v2.run process [--pass-id ID] [--max-passes N]
   python -m maritime_monitor.v2.run deploy  [--target test|production] [--apply]
-  python -m maritime_monitor.v2.run notify  [--dry-run]
+  python -m maritime_monitor.v2.alerts run --before index_before.json [--dry-run]   (push + email alerts)
 
 process writes <site>/data/<pass_id>/ (viewer files + index_entry.json) and updates
 state/v2/passes.json. Large rasters stay in the work dir and are deleted after each pass
@@ -177,15 +177,6 @@ def cmd_deploy(a) -> int:
     return deploy_sftp.main(argv)
 
 
-def cmd_notify(a) -> int:
-    from . import notify
-
-    site = paths().site_data
-    entries = [json.loads(p.read_text()) for p in sorted(site.glob("*/index_entry.json"))]
-    notify.notify(entries, dry_run=a.dry_run)
-    return 0
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="maritime_monitor.v2.run")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -199,9 +190,8 @@ def main(argv=None) -> int:
     p.add_argument("--target", choices=["test", "production"], default="test")
     p.add_argument("--apply", action="store_true"); p.add_argument("--with-viewer", action="store_true")
     p.add_argument("--pass-id", action="append")
-    p = sub.add_parser("notify"); p.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
-    return {"discover": cmd_discover, "process": cmd_process, "deploy": cmd_deploy, "notify": cmd_notify}[a.cmd](a)
+    return {"discover": cmd_discover, "process": cmd_process, "deploy": cmd_deploy}[a.cmd](a)
 
 
 if __name__ == "__main__":
