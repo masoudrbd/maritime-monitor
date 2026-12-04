@@ -60,29 +60,32 @@
  },
  "alerts": {
   "enabled": false,
-  "_enabled_note": "master switch; repo variable MM_ALERTS=1/0 overrides it without a commit. ntfy also needs secret NTFY_TOPIC (the topic *base*; tier suffixes -all/-medium/-large are added), email needs secret BUTTONDOWN_API_KEY.",
+  "_enabled_note": "master switch; repo variable MM_ALERTS=1/0 overrides it without a commit. ntfy needs secret NTFY_TOPIC (the topic base; tier suffixes -all/-medium/-large are added). Email needs BREVO_API_KEY (default provider) and BREVO_SENDER_EMAIL (verified sender).",
   "site_url": "https://masoudbanafsheh.com/wp-content/maritime-monitor/",
   "tiers": [
    {
     "id": "all",
-    "label": "All substantial",
-    "min_area_km2": 20,
-    "tag": "mem-all"
+    "label": "All",
+    "min_area_km2": 25,
+    "tag": "mem-all",
+    "brevo_list": "MEM all"
    },
    {
     "id": "medium",
     "label": "Medium and large",
     "min_area_km2": 50,
-    "tag": "mem-medium"
+    "tag": "mem-medium",
+    "brevo_list": "MEM medium"
    },
    {
     "id": "large",
     "label": "Large",
-    "min_area_km2": 100,
-    "tag": "mem-large"
+    "min_area_km2": 75,
+    "tag": "mem-large",
+    "brevo_list": "MEM large"
    }
   ],
-  "_tiers_note": "A pass alerts a tier if its largest slick candidate is at least min_area_km2. Same bar for preliminary (radar-only) passes; they are labelled preliminary and not re-alerted after the ERA5 re-run. Optional min_total_area_km2 is off (0): in this AOI every pass already sums to >20 km2.",
+  "_tiers_note": "A pass alerts a tier if its largest slick candidate is at least min_area_km2. Same bar for preliminary (radar-only) passes; they are labelled preliminary and not re-alerted after the ERA5 re-run. Optional min_total_area_km2 is off (0): every pass in this AOI already sums to more than 35 km2.",
   "min_total_area_km2": 0,
   "preliminary_area_factor": 1.0,
   "max_age_hours": 72,
@@ -98,12 +101,18 @@
   },
   "email": {
    "enabled": true,
-   "provider": "buttondown",
-   "_providers": "buttondown (implemented) | brevo (stub)",
+   "provider": "brevo",
+   "_providers": "brevo (default, implemented) | buttondown (alternative, implemented)",
    "default_tier": "medium",
-   "max_per_run": 3,
    "min_hours_between": 20,
-   "status": "about_to_send"
+   "status": "about_to_send",
+   "brevo": {
+    "folder_name": "Maritime Environmental Monitor",
+    "list_ids": {},
+    "_list_ids_note": "optional fixed ids per tier id (all, medium, large); otherwise lists named MEM all / MEM medium / MEM large are found or created",
+    "sender_name": "Maritime Environmental Monitor",
+    "sender_email": ""
+   }
   }
  },
  "ais": {

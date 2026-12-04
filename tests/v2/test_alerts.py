@@ -12,9 +12,9 @@ SITE = "https://example.test/maritime-monitor/"
 CFG = {
     "enabled": True,
     "tiers": [
-        {"id": "all", "label": "All substantial", "min_area_km2": 20, "tag": "mem-all"},
-        {"id": "medium", "label": "Medium and large", "min_area_km2": 50, "tag": "mem-medium"},
-        {"id": "large", "label": "Large", "min_area_km2": 100, "tag": "mem-large"},
+        {"id": "all", "label": "All", "min_area_km2": 25, "tag": "mem-all", "brevo_list": "MEM all"},
+        {"id": "medium", "label": "Medium and large", "min_area_km2": 50, "tag": "mem-medium", "brevo_list": "MEM medium"},
+        {"id": "large", "label": "Large", "min_area_km2": 75, "tag": "mem-large", "brevo_list": "MEM large"},
     ],
     "min_total_area_km2": 0,
     "preliminary_area_factor": 1.0,
@@ -23,7 +23,11 @@ CFG = {
     "email": {"enabled": True, "provider": "buttondown", "default_tier": "medium",
               "max_per_run": 3, "min_hours_between": 20, "status": "about_to_send"},
 }
-ENV = {"NTFY_TOPIC": "topic-x", "BUTTONDOWN_API_KEY": "key-x", "BUTTONDOWN_TAGS": "0"}
+ENV = {"NTFY_TOPIC": "topic-x", "BUTTONDOWN_API_KEY": "key-x"}
+CFG_BREVO = dict(CFG, email={"enabled": True, "provider": "brevo", "default_tier": "medium", "min_hours_between": 20,
+                             "status": "about_to_send",
+                             "brevo": {"folder_name": "MEM folder", "list_ids": {}, "sender_name": "MEM", "sender_email": ""}})
+ENV_BREVO = {"NTFY_TOPIC": "topic-x", "BREVO_API_KEY": "brevo-key-x", "BREVO_SENDER_EMAIL": "sender@example.test"}
 NOW = datetime(2026, 12, 5, 6, 0, tzinfo=timezone.utc)
 
 # A 60 km² candidate qualifies for All and Medium, not Large.
@@ -75,6 +79,10 @@ class FakeHttp:
         self.calls.append(("GET", url, kw, None))
         return self._resp(url)
 
+    def delete(self, url, **kw):
+        self.calls.append(("DELETE", url, kw, None))
+        return Resp(204)
+
 
 OLD = entry("20261202_S1C_R166_DES", "2026-12-02T02:14:43Z", areas=[5.0, 13.0])
 NEW = entry("20261205_S1C_R166_DES", "2026-12-05T02:14:40Z", areas=MED_AREAS)
@@ -103,10 +111,10 @@ def test_new_passes_is_set_difference_and_reprocess_is_not_new():
 
 def test_qualifying_tiers_from_largest():
     cfg = CFG
-    assert alerts.qualifying_tiers(19, 40, False, cfg) == []
-    assert alerts.qualifying_tiers(20, 40, False, cfg) == ["all"]
+    assert alerts.qualifying_tiers(24.9, 40, False, cfg) == []
+    assert alerts.qualifying_tiers(25, 40, False, cfg) == ["all"]
     assert alerts.qualifying_tiers(50, 80, False, cfg) == ["all", "medium"]
-    assert alerts.qualifying_tiers(100, 150, False, cfg) == ["all", "medium", "large"]
+    assert alerts.qualifying_tiers(75, 150, False, cfg) == ["all", "medium", "large"]
     # same bar for preliminary (factor 1.0)
     assert alerts.qualifying_tiers(60, 80, True, cfg) == ["all", "medium"]
 
@@ -139,7 +147,7 @@ def test_wording_is_neutral():
 
 
 def test_below_all_tiers_skipped_and_never_alerted_later():
-    small = entry("20261205_S1C_R166_DES", "2026-12-05T02:14:40Z", areas=[1.2, 8.0])  # max 8 < 20
+    small = entry("20261205_S1C_R166_DES", "2026-12-05T02:14:40Z", areas=[1.2, 8.0])  # max 8 < 25
     http = FakeHttp()
     rep, log = run(index(OLD), index(OLD, small), http=http)
     assert rep["skipped"] == [small["pass_id"]] and ntfy_posts(http) == [] and email_posts(http) == []
@@ -181,10 +189,8 @@ def test_large_event_posts_three_topics():
 
 
 def test_tag_filtered_sends_one_email_per_qualifying_tier():
-    env = dict(ENV, BUTTONDOWN_TAGS="1",
-               BUTTONDOWN_TAG_MAP=json.dumps({"mem-all": "id-all", "mem-medium": "id-medium", "mem-large": "id-large"}))
+    env = dict(ENV)
     http = FakeHttp()
-    # dry_run False, tag_map short-circuited by BUTTONDOWN_TAGS=1 only in dry_run; for live we stub GET /v1/tags
     http.by_url[alerts.Buttondown.tags_url] = (200, {"results": [
         {"id": "id-all", "name": "mem-all"},
         {"id": "id-medium", "name": "mem-medium"},
@@ -194,11 +200,13 @@ def test_tag_filtered_sends_one_email_per_qualifying_tier():
     posts = email_posts(http)
     assert len(posts) == 2
     filters = [p[2]["filters"]["filters"][0]["value"] for p in posts]
-    # large first, then medium, then all — large has no pending, so medium then all
-    assert filters == ["id-medium", "id-all"]
+    # lowest bar first; medium excludes subscribers who also hold the all tag (they get the all digest)
+    assert filters == ["id-all", "id-medium"]
+    med = posts[1][2]["filters"]["filters"]
+    assert {"operator": "not_contains", "field": "subscriber.tags", "value": "id-all"} in med
     rec = log["passes"][NEW["pass_id"]]
     assert rec["email"]["medium"] and rec["email"]["all"] and "large" not in rec["email"]
-    assert rep["tag_filter"] is True
+    assert rep["per_tier_audience"] is True
 
 
 def test_preliminary_labelled_same_bar_not_realerted_on_era5_rerun():
@@ -229,10 +237,10 @@ def test_disabled_registers_and_sends_nothing():
 
 def test_channels_gated_by_secrets():
     http = FakeHttp()
-    run(index(OLD), index(OLD, NEW), env={"NTFY_TOPIC": "t", "BUTTONDOWN_TAGS": "0"}, http=http)
+    run(index(OLD), index(OLD, NEW), env={"NTFY_TOPIC": "t"}, http=http)
     assert [c[1] for c in http.calls if c[0] == "POST"] == ["https://ntfy.sh", "https://ntfy.sh"]
     http = FakeHttp()
-    run(index(OLD), index(OLD, NEW), env={"BUTTONDOWN_API_KEY": "k", "BUTTONDOWN_TAGS": "0"}, http=http)
+    run(index(OLD), index(OLD, NEW), env={"BUTTONDOWN_API_KEY": "k"}, http=http)
     assert [c[1] for c in http.calls if c[0] == "POST"] == [alerts.Buttondown.url]
 
 
@@ -269,10 +277,10 @@ def test_email_rate_limit_defers_into_next_digest():
 
 
 def test_ntfy_overflow_summarised_per_tier():
-    many = [entry(f"2026120{i}_S1C_R166_DES", f"2026-12-0{i}T02:00:00Z", areas=[25.0]) for i in range(3, 10)]
-    # 7 passes, all qualify only for "all" (25 km²); cap 5 + 1 summary
+    many = [entry(f"2026120{i}_S1C_R166_DES", f"2026-12-0{i}T02:00:00Z", areas=[30.0]) for i in range(3, 10)]
+    # 7 passes, all qualify only for "all" (30 km²); cap 5 + 1 summary
     http = FakeHttp()
-    rep, log = run(index(OLD), index(OLD, *many), http=http, env={"NTFY_TOPIC": "t", "BUTTONDOWN_TAGS": "0"})
+    rep, log = run(index(OLD), index(OLD, *many), http=http, env={"NTFY_TOPIC": "t"})
     posts = ntfy_posts(http)
     assert len(posts) == 6 and "2 more" in posts[-1][2]["title"]
     assert all(r["ntfy"].get("all") for r in log["passes"].values() if not r.get("skipped"))
@@ -336,6 +344,137 @@ def test_load_areas_from_geojson(tmp_path):
 def test_config_tiers_default_and_off():
     c = pipeline_cfg()["alerts"]
     assert c["enabled"] is False
-    assert [t["min_area_km2"] for t in c["tiers"]] == [20, 50, 100]
-    assert c["email"]["default_tier"] == "medium"
+    assert [t["min_area_km2"] for t in c["tiers"]] == [25, 50, 75]
+    assert c["email"]["provider"] == "brevo" and c["email"]["default_tier"] == "medium"
     assert c["preliminary_area_factor"] == 1.0
+
+
+# ----------------------------------------------------------------------------- Brevo adapter
+
+class BrevoFake:
+    """Records calls; answers the few Brevo endpoints the adapter uses."""
+
+    def __init__(self, lists=None, folders=None, send_code=204):
+        self.calls = []
+        self.lists = list(lists or [])
+        self.folders = list(folders or [])
+        self.send_code = send_code
+        self.next_id = 100
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        if url.endswith("/contacts/lists"):
+            return Resp(200, {"count": len(self.lists), "lists": self.lists})
+        if url.endswith("/contacts/folders"):
+            return Resp(200, {"count": len(self.folders), "folders": self.folders})
+        return Resp(404)
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append(("POST", url, json, headers))
+        if url.endswith("/sendNow"):
+            return Resp(self.send_code)
+        self.next_id += 1
+        if url.endswith("/contacts/folders"):
+            self.folders.append({"id": self.next_id, "name": json["name"]})
+        if url.endswith("/contacts/lists"):
+            self.lists.append({"id": self.next_id, "name": json["name"], "folderId": json["folderId"]})
+        return Resp(201, {"id": self.next_id})
+
+    def delete(self, url, **kw):
+        self.calls.append(("DELETE", url, kw))
+        return Resp(204)
+
+    def posts(self, suffix):
+        return [c for c in self.calls if c[0] == "POST" and c[1].endswith(suffix)]
+
+
+def run_brevo(before, after, http, env=ENV_BREVO, log=None, now=NOW):
+    log = log if log is not None else alerts.load_log(path=Path("/nonexistent"))
+    rep = alerts.run_alerts(before, after, CFG_BREVO, log, env=env, http=http, now=now, site_url=SITE)
+    return rep, log
+
+
+def test_brevo_creates_lists_by_name_then_one_campaign_per_tier_with_exclusions():
+    http = BrevoFake()
+    big = entry("20261205_S1C_R057_ASC", "2026-12-05T14:15:00Z", orbit=57, direction="ASCENDING", areas=LARGE_AREAS)
+    rep, log = run_brevo(index(OLD), index(OLD, big), http)
+    # folder + three lists created by name
+    assert [c[2]["name"] for c in http.posts("/contacts/lists")] == ["MEM all", "MEM medium", "MEM large"]
+    assert http.posts("/contacts/folders")[0][2]["name"] == "MEM folder"
+    camps = http.posts("/emailCampaigns")
+    assert len(camps) == 3 and len(http.posts("/sendNow")) == 3
+    ids = {c["name"]: c["id"] for c in http.lists}
+    bodies = [c[2] for c in camps]
+    # lowest bar first; higher tiers exclude the lower tiers' lists
+    assert bodies[0]["recipients"] == {"listIds": [ids["MEM all"]]}
+    assert bodies[1]["recipients"] == {"listIds": [ids["MEM medium"]], "exclusionListIds": [ids["MEM all"]]}
+    assert set(bodies[2]["recipients"]["exclusionListIds"]) == {ids["MEM all"], ids["MEM medium"]}
+    assert bodies[0]["sender"] == {"name": "MEM", "email": "sender@example.test"}
+    assert "{{ unsubscribe }}" in bodies[0]["htmlContent"] and "<ul>" in bodies[0]["htmlContent"]
+    assert camps[0][3]["api-key"] == "brevo-key-x"
+    rec = log["passes"][big["pass_id"]]
+    assert set(rec["email"]) == {"all", "medium", "large"} and log["email_last_sent_utc"]
+
+
+def test_brevo_reuses_existing_lists_and_config_ids():
+    http = BrevoFake(lists=[{"id": 7, "name": "mem ALL"}, {"id": 8, "name": "MEM medium"}, {"id": 9, "name": "MEM large"}])
+    rep, log = run_brevo(index(OLD), index(OLD, NEW), http)  # 60 km² → all + medium
+    assert http.posts("/contacts/lists") == [] and http.posts("/contacts/folders") == []
+    camps = http.posts("/emailCampaigns")
+    assert [c[2]["recipients"]["listIds"] for c in camps] == [[7], [8]]
+    assert camps[1][2]["recipients"]["exclusionListIds"] == [7]
+    cfg = json.loads(json.dumps(CFG_BREVO))
+    cfg["email"]["brevo"]["list_ids"] = {"all": 1, "medium": 2, "large": 3}
+    http2 = BrevoFake()
+    alerts.run_alerts(index(OLD), index(OLD, NEW), cfg, alerts.load_log(path=Path("/nonexistent")), env=ENV_BREVO,
+                      http=http2, now=NOW, site_url=SITE)
+    assert [c for c in http2.calls if c[0] == "GET"] == []
+    assert [c[2]["recipients"]["listIds"] for c in http2.posts("/emailCampaigns")] == [[1], [2]]
+
+
+def test_brevo_off_without_key_and_without_sender():
+    http = BrevoFake()
+    rep, _ = run_brevo(index(OLD), index(OLD, NEW), http, env={"NTFY_TOPIC": "t"})
+    assert http.posts("/emailCampaigns") == [] and any("brevo key not set" in n for n in rep["notes"])
+    http = BrevoFake()
+    rep, log = run_brevo(index(OLD), index(OLD, NEW), http, env={"BREVO_API_KEY": "k"})
+    assert http.posts("/emailCampaigns") == [] and log["passes"][NEW["pass_id"]]["email"] == {}
+
+
+def test_brevo_send_failure_deletes_draft_and_retries_next_run():
+    http = BrevoFake(lists=[{"id": 7, "name": "MEM all"}, {"id": 8, "name": "MEM medium"}, {"id": 9, "name": "MEM large"}],
+                     send_code=402)
+    rep, log = run_brevo(index(OLD), index(OLD, NEW), http)
+    assert any(c[0] == "DELETE" for c in http.calls)
+    assert log["passes"][NEW["pass_id"]]["email"] == {} and not log.get("email_last_sent_utc")
+    http2 = BrevoFake(lists=http.lists)
+    run_brevo(index(OLD, NEW), index(OLD, NEW), http2, log=log, now=NOW + timedelta(hours=2))
+    assert len(http2.posts("/sendNow")) == 2
+
+
+def test_brevo_email_gap_defers():
+    log = alerts.load_log(path=Path("/nonexistent"))
+    log["email_last_sent_utc"] = (NOW - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    http = BrevoFake()
+    rep, log = run_brevo(index(OLD), index(OLD, NEW), http, log=log)
+    assert http.calls == [] or all(c[0] != "POST" or "emailCampaigns" not in c[1] for c in http.calls)
+    assert log["passes"][NEW["pass_id"]]["email"] == {}
+
+
+def test_md_to_html_subset_and_escape():
+    html = alerts.md_to_html("Hello **bold** <b>x</b>\n\n- [Open](https://e.test/#a)\n- two")
+    assert "<strong>bold</strong>" in html and "&lt;b&gt;" in html
+    assert '<li><a href="https://e.test/#a">Open</a></li>' in html and html.count("<li>") == 2
+
+
+def test_seed_marks_all_passes_so_only_new_ones_alert():
+    log = alerts.load_log(path=Path("/nonexistent"))
+    n = alerts.seed_log(log, index(OLD, NEW))
+    assert n == 2 and all(r["skipped"] == "baseline" for r in log["passes"].values())
+    http = FakeHttp()
+    # even if the index "before" snapshot were stale/empty, seeded passes never alert
+    rep, _ = run(index(), index(OLD, NEW), log=log, http=http)
+    assert [c for c in http.calls if c[0] == "POST"] == []
+    newer = entry("20261206_S1C_R057_ASC", "2026-12-06T14:15:00Z", areas=[90.0])
+    rep, _ = run(index(OLD, NEW), index(OLD, NEW, newer), log=log, http=http)
+    assert ntfy_posts(http) and len(ntfy_posts(http)) == 3  # all, medium, large

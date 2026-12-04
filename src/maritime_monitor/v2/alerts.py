@@ -1,17 +1,16 @@
 """Alerts for newly published passes: mobile push (ntfy) and an email digest to subscribers.
 
 A pass is announced only when at least one slick candidate is large enough for a subscriber tier
-(All / Medium / Large, gated on the largest candidate's area in km²). New passes are the set
-difference of published index.json before vs after a deploy. Radar-only (ERA5-pending) passes
-use the same area bars, are labelled preliminary, and are never announced again after the ERA5
-re-run (same pass_id).
+(All >= 25 km2, Medium >= 50, Large >= 75; gated on the largest candidate's area). New passes are the set
+difference of the published index.json before vs after a deploy. Radar-only (ERA5-pending) passes use the
+same area bars, are labelled preliminary, and are never announced again after the ERA5 re-run (same pass_id).
 
 Channels
   ntfy   one notification per pass per qualifying tier, on public topics {NTFY_TOPIC}-{tier}.
-  email  one digest per qualifying tier, sent only to subscribers tagged for that tier when
-         Buttondown tagging is available. Otherwise one digest at email.default_tier (medium)
-         goes to the whole list. At most one email per subscriber per run, and a 20-hour gap
-         between any email sends.
+  email  one digest per qualifying tier through a provider adapter. Brevo (default): one contact list per tier,
+         one campaign per tier per run; a contact on several tier lists gets only the lowest-bar digest.
+         Buttondown (alternative): tag-filtered, or one Medium digest to the whole list without the tagging add-on.
+         Off until the provider key exists (BREVO_API_KEY). At least 20 hours between email runs.
 
 Secrets are read from the environment and are never printed or logged.
 """
@@ -238,6 +237,39 @@ def email_message(alerts: list[dict], site_url: str, tier: dict) -> tuple[str, s
     return subject, "\n".join(parts)
 
 
+
+def md_to_html(md: str) -> str:
+    """Tiny Markdown subset used by email_message: paragraphs, "- " lists, **bold**, [text](url)."""
+    import html as _h
+    import re
+
+    def inline(t: str) -> str:
+        t = _h.escape(t, quote=False)
+        t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+        return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', t)
+
+    out, items = [], []
+    for line in md.splitlines() + [""]:
+        if line.startswith("- "):
+            items.append(f"<li>{inline(line[2:])}</li>")
+            continue
+        if items:
+            out.append("<ul>" + "".join(items) + "</ul>")
+            items = []
+        if line.strip():
+            out.append(f"<p>{inline(line.strip())}</p>")
+    return "\n".join(out)
+
+
+def email_html(alerts: list[dict], site_url: str, tier: dict) -> str:
+    """HTML campaign body for Brevo (Brevo requires an unsubscribe link: {{ unsubscribe }})."""
+    _, body = email_message(alerts, site_url, tier)
+    return ("<html><body style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222\">"
+            + md_to_html(body)
+            + '<p style="font-size:12px;color:#666">You receive this because you subscribed to the '
+              f"{PRODUCT} alerts. <a href=\"{{{{ unsubscribe }}}}\">Unsubscribe</a></p></body></html>")
+
+
 # ----------------------------------------------------------------------------- sent-log
 
 def load_log(path: Path = SENT_LOG) -> dict:
@@ -335,28 +367,169 @@ def send_ntfy(msgs: list[dict], http=None, env=None, cfg: dict | None = None) ->
 
 
 class EmailProvider:
+    """Adapter interface. prepare() resolves provider-side audiences once per run; send_tier() sends one digest."""
     name = "base"
+    whole_list_fallback = False  # True: if prepare() fails, send one default-tier digest to the whole list
 
     def available(self, env) -> bool:
         raise NotImplementedError
 
-    def tag_map(self, http=None, env=None) -> dict[str, str] | None:
-        """name -> tag id, or None if tagging cannot be used (paid add-on missing, error, etc.)."""
+    def prepare(self, tiers: list[dict], cfg: dict, http=None, env=None) -> dict | None:
+        """Per-run context (e.g. tag/list ids per tier) or None if per-tier sending is not possible."""
         return None
 
-    def send_digest(self, subject: str, body_md: str, status: str, http=None, env=None,
-                    tag_id: str | None = None) -> bool:
+    def send_tier(self, tier: dict, subject: str, body_md: str, html: str, cfg: dict, ctx: dict | None,
+                  exclude: list[str], http=None, env=None) -> bool:
         raise NotImplementedError
 
 
-class Buttondown(EmailProvider):
-    """https://docs.buttondown.com/api-emails-create  POST /v1/emails (API version 2026-04-01).
-
-    status "about_to_send" queues it to subscribers (or a tag-filtered subset); "draft" only creates
-    a draft. X-Buttondown-Live-Dangerously is the one-time send confirmation per key.
-    Tag-filtered sends need the Tagging & segmentation add-on (not on the free plan).
+class Brevo(EmailProvider):
+    """Brevo (free: 300 sends/day, 100k contacts, "Sent with Brevo" footer). One contact list per tier
+    ("MEM all" / "MEM medium" / "MEM large"); one campaign per tier per run:
+      POST /v3/emailCampaigns  (recipients.listIds = this tier's list, exclusionListIds = lower tiers that also
+                                send this run, so a contact on several lists gets one email)
+      POST /v3/emailCampaigns/{id}/sendNow  (204)
+    List ids come from config (alerts.email.brevo.list_ids) or are found/auto-created by name in a folder.
+    Sender must be a verified Brevo sender (BREVO_SENDER_EMAIL / alerts.email.brevo.sender_email).
+    Sign-up and double opt-in are handled by a Brevo hosted form (multi-list block), no backend needed.
     """
+    name = "brevo"
+    base = "https://api.brevo.com/v3"
+
+    def available(self, env) -> bool:
+        return bool(env.get("BREVO_API_KEY", "").strip())
+
+    def _h(self, env) -> dict:
+        return {"api-key": env["BREVO_API_KEY"].strip(), "accept": "application/json", "content-type": "application/json"}
+
+    def _get_all(self, path: str, key: str, http, env) -> list[dict] | None:
+        out, offset = [], 0
+        while True:
+            try:
+                r = http.get(f"{self.base}{path}", params={"limit": 50, "offset": offset}, headers=self._h(env), timeout=30)
+            except Exception as e:  # noqa: BLE001
+                print(f"alerts: brevo GET {path} failed: {type(e).__name__}")
+                return None
+            if not (200 <= r.status_code < 300):
+                print(f"alerts: brevo GET {path} -> HTTP {r.status_code}")
+                return None
+            rows = (r.json() or {}).get(key) or []
+            out.extend(rows)
+            if len(rows) < 50:
+                return out
+            offset += 50
+
+    def _create(self, path: str, body: dict, http, env) -> int | None:
+        try:
+            r = http.post(f"{self.base}{path}", json=body, headers=self._h(env), timeout=30)
+        except Exception as e:  # noqa: BLE001
+            print(f"alerts: brevo POST {path} failed: {type(e).__name__}")
+            return None
+        if not (200 <= r.status_code < 300):
+            code = ""
+            try:
+                code = " " + str((r.json() or {}).get("code", ""))[:60]
+            except Exception:  # noqa: BLE001
+                pass
+            print(f"alerts: brevo POST {path} -> HTTP {r.status_code}{code}")
+            return None
+        try:
+            return int((r.json() or {}).get("id"))
+        except Exception:  # noqa: BLE001
+            return None
+
+    def ensure_lists(self, tiers: list[dict], bcfg: dict, http, env, create: bool = True) -> dict[str, int] | None:
+        """tier id -> list id. Config ids win; then match by list name; then create (in the named folder)."""
+        want = {t["id"]: (bcfg.get("list_ids") or {}).get(t["id"]) for t in tiers}
+        names = {t["id"]: t.get("brevo_list") or f"MEM {t['id']}" for t in tiers}
+        missing = [tid for tid, v in want.items() if not v]
+        if missing:
+            lists = self._get_all("/contacts/lists", "lists", http, env)
+            if lists is None:
+                return None
+            by_name = {str(x.get("name")).strip().lower(): int(x["id"]) for x in lists if x.get("id") is not None}
+            for tid in missing:
+                hit = by_name.get(names[tid].lower())
+                if hit:
+                    want[tid] = hit
+            missing = [tid for tid, v in want.items() if not v]
+        if missing:
+            if not create:
+                print("alerts: brevo lists missing: " + ", ".join(names[t] for t in missing))
+                return None
+            fname = bcfg.get("folder_name") or PRODUCT
+            folders = self._get_all("/contacts/folders", "folders", http, env)
+            if folders is None:
+                return None
+            fid = next((int(f["id"]) for f in folders if str(f.get("name")).strip().lower() == fname.lower()), None)
+            if fid is None:
+                fid = self._create("/contacts/folders", {"name": fname}, http, env)
+                if fid is None:
+                    return None
+            for tid in missing:
+                lid = self._create("/contacts/lists", {"name": names[tid], "folderId": fid}, http, env)
+                if lid is None:
+                    return None
+                want[tid] = lid
+                print(f"alerts: brevo list created: {names[tid]}")
+        return {tid: int(v) for tid, v in want.items()}
+
+    def prepare(self, tiers, cfg, http=None, env=None):
+        import requests
+
+        http = http or requests
+        env = os.environ if env is None else env
+        bcfg = (cfg.get("email") or {}).get("brevo") or {}
+        sender = (env.get("BREVO_SENDER_EMAIL") or bcfg.get("sender_email") or "").strip()
+        if not sender:
+            print("alerts: brevo sender address not set (BREVO_SENDER_EMAIL); skipping email")
+            return None
+        lists = self.ensure_lists(tiers, bcfg, http, env)
+        if not lists:
+            return None
+        return {"lists": lists, "sender": sender, "sender_name": bcfg.get("sender_name") or PRODUCT}
+
+    def send_tier(self, tier, subject, body_md, html, cfg, ctx, exclude, http=None, env=None) -> bool:
+        import requests
+
+        http = http or requests
+        env = os.environ if env is None else env
+        lists = ctx["lists"]
+        body = {
+            "name": f"MEM {tier['id']} {utc_now_iso()}",
+            "subject": subject,
+            "sender": {"name": ctx["sender_name"], "email": ctx["sender"]},
+            "htmlContent": html,
+            "recipients": {"listIds": [lists[tier["id"]]]},
+        }
+        excl = [lists[t] for t in exclude if t in lists]
+        if excl:
+            body["recipients"]["exclusionListIds"] = excl
+        cid = self._create("/emailCampaigns", body, http, env)
+        if cid is None:
+            return False
+        try:
+            r = http.post(f"{self.base}/emailCampaigns/{cid}/sendNow", headers=self._h(env), timeout=30)
+        except Exception as e:  # noqa: BLE001
+            print(f"alerts: brevo sendNow failed: {type(e).__name__}")
+            r = None
+        good = r is not None and 200 <= r.status_code < 300
+        if r is not None:
+            print(f"alerts: brevo sendNow [{tier['id']}] -> HTTP {r.status_code}")
+        if not good:  # do not leave a draft behind; the next run retries
+            try:
+                http.delete(f"{self.base}/emailCampaigns/{cid}", headers=self._h(env), timeout=30)
+            except Exception:  # noqa: BLE001
+                pass
+        return good
+
+
+class Buttondown(EmailProvider):
+    """Alternative provider (not the default). https://docs.buttondown.com/api-emails-create
+    POST /v1/emails (API version 2026-04-01). Tag-filtered sends need the paid Tagging add-on; without it
+    one default-tier digest goes to the whole list (whole_list_fallback)."""
     name = "buttondown"
+    whole_list_fallback = True
     url = "https://api.buttondown.com/v1/emails"
     tags_url = "https://api.buttondown.com/v1/tags"
 
@@ -400,28 +573,22 @@ class Buttondown(EmailProvider):
             tid = t.get("id")
             if name and tid:
                 out[str(name)] = str(tid)
-        return out  # empty dict = tagging reachable but no tags yet → still a fallback
+        return out
 
-    def send_digest(self, subject, body_md, status="about_to_send", http=None, env=None,
-                    tag_id: str | None = None) -> bool:
+    def prepare(self, tiers, cfg, http=None, env=None):
+        tags = self.tag_map(http=http, env=env)
+        return {"tags": tags} if tags else None
+
+    def post_email(self, subject, body_md, status="about_to_send", http=None, env=None, filters: dict | None = None) -> bool:
         import requests
 
         http = http or requests
         env = os.environ if env is None else env
-        headers = self._headers(env, sending=(status == "about_to_send"))
-        payload = {
-            "subject": subject,
-            "body": "<!-- buttondown-editor-mode: plaintext -->" + body_md,
-            "status": status,
-        }
-        if tag_id:
-            payload["filters"] = {
-                "predicate": "and",
-                "groups": [],
-                "filters": [{"operator": "contains", "field": "subscriber.tags", "value": tag_id}],
-            }
+        payload = {"subject": subject, "body": "<!-- buttondown-editor-mode: plaintext -->" + body_md, "status": status}
+        if filters:
+            payload["filters"] = filters
         try:
-            r = http.post(self.url, json=payload, headers=headers, timeout=30)
+            r = http.post(self.url, json=payload, headers=self._headers(env, sending=(status == "about_to_send")), timeout=30)
         except Exception as e:  # noqa: BLE001
             print(f"alerts: buttondown failed: {type(e).__name__}")
             return False
@@ -435,21 +602,29 @@ class Buttondown(EmailProvider):
         print(f"alerts: buttondown -> HTTP {r.status_code}{detail}")
         return good
 
+    def send_digest(self, subject, body_md, status="about_to_send", http=None, env=None, tag_id=None) -> bool:
+        flt = None
+        if tag_id:
+            flt = {"predicate": "and", "groups": [],
+                   "filters": [{"operator": "contains", "field": "subscriber.tags", "value": tag_id}]}
+        return self.post_email(subject, body_md, status, http=http, env=env, filters=flt)
 
-class Brevo(EmailProvider):
-    """Alternative, not implemented. Free: 300 sends/day, 100k contacts, 'Sent with Brevo' footer.
-    Flow: POST /v3/emailCampaigns (name, sender, subject, htmlContent, recipients.listIds) then
-    POST /v3/emailCampaigns/{id}/sendNow (204). Header `api-key: $BREVO_API_KEY`. Signup form: Brevo hosted form."""
-    name = "brevo"
+    def send_tier(self, tier, subject, body_md, html, cfg, ctx, exclude, http=None, env=None) -> bool:
+        status = (cfg.get("email") or {}).get("status", "about_to_send")
+        if not ctx:  # whole-list fallback
+            return self.post_email(subject, body_md, status, http=http, env=env)
+        tags = ctx["tags"]
+        want = tags.get(tier.get("tag") or f"mem-{tier['id']}")
+        flt = {"predicate": "and", "groups": [],
+               "filters": [{"operator": "contains", "field": "subscriber.tags", "value": want}]}
+        for t in exclude:
+            tid = tags.get(next((x.get("tag") for x in tiers_cfg(cfg) if x["id"] == t), None) or f"mem-{t}")
+            if tid:
+                flt["filters"].append({"operator": "not_contains", "field": "subscriber.tags", "value": tid})
+        return self.post_email(subject, body_md, status, http=http, env=env, filters=flt)
 
-    def available(self, env) -> bool:
-        return False
 
-    def send_digest(self, *a, **k) -> bool:
-        raise NotImplementedError("Brevo adapter is a stub")
-
-
-PROVIDERS = {"buttondown": Buttondown, "brevo": Brevo}
+PROVIDERS = {"brevo": Brevo, "buttondown": Buttondown}
 
 
 # ----------------------------------------------------------------------------- orchestration
@@ -468,7 +643,7 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
     env = os.environ if env is None else env
     now = now or datetime.now(timezone.utc)
     site = (site_url or env.get("MM_SITE_URL") or cfg.get("site_url") or DEFAULT_SITE).rstrip("/") + "/"
-    rep = {"new": [], "skipped": [], "ntfy": [], "email": [], "notes": [], "tag_filter": False}
+    rep = {"new": [], "skipped": [], "ntfy": [], "email": [], "notes": [], "per_tier_audience": False}
     entries = new_passes(before, after)
     rep["new"] = [e["pass_id"] for e in entries]
     if not alerts_enabled(cfg, env):
@@ -513,10 +688,10 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
                         if good:
                             rec.setdefault("ntfy", {})[t["id"]] = utc_now_iso()
 
-    # ---- email digest (one per tier when tags work; otherwise one default-tier digest to the list)
+    # ---- email: one digest per tier (lowest bar first); a contact on several tiers gets only the lowest
     e_cfg = cfg.get("email", {})
     if e_cfg.get("enabled", True):
-        prov = PROVIDERS.get(e_cfg.get("provider", "buttondown"))()
+        prov = PROVIDERS.get(e_cfg.get("provider", "brevo"))()
         if not prov.available(env):
             rep["notes"].append(f"email: {prov.name} key not set; skipped")
         else:
@@ -530,36 +705,37 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
             elif last and now - parse_utc(last) < gap:
                 rep["notes"].append(f"email: last digest {last}; {n_wait} pass-tier(s) wait for the next digest")
             else:
-                tags = None if dry_run and env.get("BUTTONDOWN_TAGS") == "0" else prov.tag_map(http=http, env=env)
-                if dry_run and env.get("BUTTONDOWN_TAGS") == "1":
-                    raw = env.get("BUTTONDOWN_TAG_MAP")
-                    tags = json.loads(raw) if raw else {"mem-all": "id-all", "mem-medium": "id-medium", "mem-large": "id-large"}
-                use_tags = bool(tags)  # None or {} → fallback
-                rep["tag_filter"] = use_tags
-                if not use_tags:
+                if dry_run:  # no network in a dry run: pretend per-tier audiences exist where the provider supports them
+                    ctx = None if prov.whole_list_fallback else {
+                        "lists": {t["id"]: 0 for t in all_tiers}, "sender": "dry-run", "sender_name": PRODUCT}
+                else:
+                    ctx = prov.prepare(all_tiers, cfg, http=http, env=env)
+                if ctx is None and not prov.whole_list_fallback:
+                    rep["notes"].append(f"email: {prov.name} audiences unavailable; skipped (retried next run)")
+                    plan = []
+                elif ctx is None:
                     rep["notes"].append(
-                        "email: tag-filtered sends unavailable (Buttondown tagging is a paid add-on on new accounts); "
-                        f"sending one digest at the '{default_tid}' tier to the whole list"
-                    )
+                        f"email: per-tier audiences unavailable on {prov.name}; sending one digest at the "
+                        f"'{default_tid}' tier to the whole list")
                     plan = [tier_by_id(cfg, default_tid)]
                 else:
-                    plan = list(reversed(all_tiers))  # large first, then medium, then all
+                    rep["per_tier_audience"] = True
+                    plan = list(all_tiers)  # lowest bar first
                 sent_any = False
+                ids_pending = [t["id"] for t in all_tiers if pending_by_tier[t["id"]]]
                 for t in plan:
                     todo = pending_by_tier.get(t["id"]) or []
                     if not todo:
                         continue
-                    tag_name = t.get("tag") or f"mem-{t['id']}"
-                    tag_id = (tags or {}).get(tag_name) if use_tags else None
-                    if use_tags and not tag_id:
-                        rep["notes"].append(f"email: no Buttondown tag '{tag_name}'; skipped the {t['id']} digest")
-                        continue
+                    exclude = [x for x in ids_pending if x != t["id"] and
+                               float(tier_by_id(cfg, x)["min_area_km2"]) < float(t["min_area_km2"])] if ctx else []
                     subject, body = email_message(todo, site, t)
-                    item = {"tier": t["id"], "subject": subject, "body": body, "passes": [r["pass_id"] for r in todo]}
+                    item = {"tier": t["id"], "subject": subject, "body": body, "passes": [r["pass_id"] for r in todo],
+                            "exclude_tiers": exclude}
                     rep["email"].append(item)
                     if not dry_run:
-                        if prov.send_digest(subject, body, e_cfg.get("status", "about_to_send"),
-                                            http=http, env=env, tag_id=tag_id):
+                        html = email_html(todo, site, t)
+                        if prov.send_tier(t, subject, body, html, cfg, ctx, exclude, http=http, env=env):
                             ts = utc_now_iso()
                             for r in todo:
                                 r.setdefault("email", {})[t["id"]] = ts
@@ -567,6 +743,19 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
                 if sent_any:
                     log["email_last_sent_utc"] = utc_now_iso()
     return rep
+
+
+def seed_log(log: dict, index: dict) -> int:
+    """Mark every pass already published as handled so only passes added later can alert."""
+    n = 0
+    for p in index.get("passes", []):
+        pid = p["pass_id"]
+        if pid in log["passes"]:
+            continue
+        log["passes"][pid] = {"pass_id": pid, "date_utc": p.get("date_utc"), "tiers": [], "ntfy": {}, "email": {},
+                              "skipped": "baseline", "registered_utc": utc_now_iso()}
+        n += 1
+    return n
 
 
 # ----------------------------------------------------------------------------- CLI
@@ -581,6 +770,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("fetch-index", help="save the published data/index.json")
     p.add_argument("--out", required=True)
     p.add_argument("--site-url")
+    p = sub.add_parser("seed", help="mark all passes in an index file as already handled (baseline)")
+    p.add_argument("--index", required=True)
+    p.add_argument("--log", default=str(SENT_LOG))
+    p = sub.add_parser("brevo-setup", help="find or create the three Brevo lists and print their ids (needs BREVO_API_KEY)")
+    p.add_argument("--dry-run", action="store_true", help="only look up existing lists; create nothing")
     p = sub.add_parser("run", help="alert for passes new in --after vs --before")
     p.add_argument("--before", required=True)
     p.add_argument("--after", help="index file; default = fetch the published index")
@@ -598,18 +792,39 @@ def main(argv=None) -> int:
         print(f"alerts: saved index with {len(idx['passes'])} passes")
         return 0
 
+    if a.cmd == "seed":
+        log = load_log(Path(a.log))
+        n = seed_log(log, _load(a.index))
+        save_log(log, Path(a.log))
+        print(f"alerts: seeded {n} pass(es); log now holds {len(log['passes'])}")
+        return 0
+
+    if a.cmd == "brevo-setup":
+        import requests
+
+        prov = Brevo()
+        if not prov.available(os.environ):
+            print("alerts: BREVO_API_KEY not set")
+            return 1
+        bcfg = (cfg.get("email") or {}).get("brevo") or {}
+        lists = prov.ensure_lists(tiers_cfg(cfg), bcfg, requests, os.environ, create=not a.dry_run)
+        if not lists:
+            return 1
+        for tid, lid in lists.items():
+            print(f"brevo list {tier_by_id(cfg, tid).get('brevo_list')}: id {lid}")
+        return 0
+
     before = _load(a.before)
     after = _load(a.after) if a.after else fetch_index(site)
     log = load_log(Path(a.log))
     env = dict(os.environ)
     if a.dry_run and a.force_enabled:
         env.setdefault("MM_ALERTS", "1")
-        env.setdefault("NTFY_TOPIC", env.get("NTFY_TOPIC") or "dry-run-topic")
-        env.setdefault("BUTTONDOWN_API_KEY", env.get("BUTTONDOWN_API_KEY") or "dry-run")
-        env.setdefault("BUTTONDOWN_TAGS", env.get("BUTTONDOWN_TAGS") or "0")
+        env.setdefault("NTFY_TOPIC", "dry-run-topic")
+        env.setdefault("BREVO_API_KEY", "dry-run")
+        env.setdefault("BUTTONDOWN_API_KEY", "dry-run")
     data_dir = Path(a.data_dir) if a.data_dir else (Path(os.environ["MM_SITE_DIR"]) / "data" if os.environ.get("MM_SITE_DIR") else None)
-    rep = run_alerts(before, after, cfg, log, dry_run=a.dry_run, env=env,
-                     data_dir=data_dir)
+    rep = run_alerts(before, after, cfg, log, dry_run=a.dry_run, env=env, data_dir=data_dir)
     print(f"alerts: {len(rep['new'])} new pass(es): {', '.join(rep['new']) or '-'}")
     for pid in rep["skipped"]:
         print(f"alerts: skipped {pid} (below the area threshold)")
@@ -620,7 +835,8 @@ def main(argv=None) -> int:
             print(f"--- ntfy would send [{m.get('tier')}] topic={m.get('topic')}\n"
                   f"title: {m['title']}\nclick: {m['click']}\n{m['message']}")
         for e in rep["email"]:
-            print(f"--- email would send [{e['tier']}]\n{e['subject']}\n{e['body']}")
+            print(f"--- email would send [{e['tier']}] (excluding lists of: {', '.join(e['exclude_tiers']) or '-'})\n"
+                  f"{e['subject']}\n{e['body']}")
     else:
         save_log(log, Path(a.log))
     return 0
