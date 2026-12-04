@@ -51,6 +51,9 @@
  "deploy": {
   "default_remote": "/maritime-monitor-test",
   "production_remote": "/maritime-monitor",
+  "preview_remote": "/preview-mem2/maritime-monitor",
+  "_preview_remote_note": "Rehearsal only. Same SFTP root as production_remote, so this folder is the public path wp-content/preview-mem2/maritime-monitor/. A rehearsal refuses production_remote.",
+  "preview_site_url": "https://masoudbanafsheh.com/wp-content/preview-mem2/maritime-monitor/",
   "min_passes_production": 41,
   "scheduled_target": "production",
   "upload_last": [

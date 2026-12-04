@@ -120,10 +120,21 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
             "attribution": {k: v for k, v in summ.items() if k in ("n", "by_level")}, "elapsed_s": round(time.time() - t0, 1)}
 
 
+def _clock(a):
+    return parse_utc(a.now) if getattr(a, "now", None) else None
+
+
+def _lookback(a) -> int | None:
+    if getattr(a, "since_days", None) is not None:
+        return a.since_days
+    return a.lookback_days
+
+
 def cmd_discover(a) -> int:
     st = state.load()
-    found = discovery.discover(lookback_days=a.lookback_days)
-    todo = state.todo(st, found)
+    now = _clock(a)
+    found = discovery.discover(now=now, lookback_days=_lookback(a))
+    todo = state.todo(st, found, now=now)
     print(json.dumps({"discovered": [d["pass_id"] for d in found], "todo": [d["pass_id"] for d in todo]}, indent=1))
     if a.out:
         Path(a.out).write_text(json.dumps(todo, indent=1))
@@ -133,13 +144,21 @@ def cmd_discover(a) -> int:
 def cmd_process(a) -> int:
     cfg = pipeline_cfg()
     backend = a.backend or cfg["sigma0"]["backend"]
+    if os.environ.get("MM_REHEARSAL") == "1":
+        from .rehearsal import choose_backend
+
+        backend, skip = choose_backend(backend, rehearsal=True, use_openeo=os.environ.get("MM_ALLOW_OPENEO") == "1")
+        if skip:
+            print(skip, flush=True)
     max_n = a.max_passes or int(cfg["limits"]["max_passes_per_run"])
     budget_s = 60 * float(a.budget_minutes or cfg["limits"]["job_budget_minutes"])
     st = state.load()
+    now = _clock(a)
     if a.pass_id:
         todo = [_pass_record(p, st) for p in a.pass_id]
     else:
-        todo = state.todo(st, discovery.discover(lookback_days=a.lookback_days))
+        todo = state.todo(st, discovery.discover(now=now, lookback_days=_lookback(a)), now=now)
+    selected = [d["pass_id"] for d in todo]
     todo = todo[:max_n]
     if backend == "openeo":
         from .s1_openeo import budget_check
@@ -160,16 +179,20 @@ def cmd_process(a) -> int:
                            attempts=rec.get("attempts", 0) + 1, processed_utc=utc_now_iso())
             if r.get("era5_reason"):
                 mark_kw["era5_reason"] = r["era5_reason"]
-            state.mark(st, d["pass_id"], status, **mark_kw)
+            state.mark(st, d["pass_id"], status, now=now, **mark_kw)
             done.append(r)
         except Exception as e:
             traceback.print_exc()
             rec = st["passes"].get(d["pass_id"], {})
-            state.mark(st, d["pass_id"], "failed", t_mid_utc=d.get("t_mid_utc"), error=f"{type(e).__name__}: {e}"[:300],
-                       attempts=rec.get("attempts", 0) + 1)
+            state.mark(st, d["pass_id"], "failed", now=now, t_mid_utc=d.get("t_mid_utc"),
+                       error=f"{type(e).__name__}: {e}"[:300], attempts=rec.get("attempts", 0) + 1)
         if not a.no_state:
             state.save(st)
     print(json.dumps({"processed": done}, indent=1))
+    if a.report:
+        from .rehearsal import FOCUS_PASS, process_report
+
+        process_report(a.report, selected=selected, done=done, state=st, focus=FOCUS_PASS)
     return 0 if done or not todo else 1
 
 
@@ -186,11 +209,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="maritime_monitor.v2.run")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("discover"); p.add_argument("--lookback-days", type=int); p.add_argument("--out")
+    p.add_argument("--since-days", type=int); p.add_argument("--now", default=None)
     p = sub.add_parser("process")
     p.add_argument("--pass-id", action="append"); p.add_argument("--max-passes", type=int)
     p.add_argument("--backend", choices=["cdse_cog", "openeo"]); p.add_argument("--lookback-days", type=int)
+    p.add_argument("--since-days", type=int); p.add_argument("--now", default=None)
     p.add_argument("--budget-minutes", type=float); p.add_argument("--keep-rasters", action="store_true")
     p.add_argument("--skip-optical", action="store_true"); p.add_argument("--no-state", action="store_true")
+    p.add_argument("--report", default=None)
     p = sub.add_parser("deploy")
     p.add_argument("--target", choices=["test", "production"], default="test")
     p.add_argument("--apply", action="store_true"); p.add_argument("--with-viewer", action="store_true")
