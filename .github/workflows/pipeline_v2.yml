@@ -107,8 +107,8 @@ jobs:
       - name: Install
         run: pip install -r requirements-v2.txt
 
-      - name: Unit tests
-        run: python -m pytest -q tests/v2
+      # Unit tests live in .github/workflows/tests.yml (pull request and push).
+      # A failing test must not skip processing, deploy, or alerts.
 
       - name: Process passes
         id: run

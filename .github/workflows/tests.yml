@@ -1,0 +1,33 @@
+name: Unit tests
+
+# Runs the v2 unit tests on pull requests and on pushes to main.
+# The scheduled pipeline (pipeline_v2.yml) does not run this suite: a test regression
+# must not stop processing, deploy, or alerts. Deploy still checks the index it is
+# about to publish (pass count, required files) inside the deploy step.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-v2.txt
+      - name: Install
+        run: pip install -r requirements-v2.txt
+      - name: Unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/v2
