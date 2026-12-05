@@ -151,10 +151,10 @@ def test_workflow_hourly_dispatch_wiring():
     assert "window == 'hourly'" in WF
     assert "run-name:" in WF and "MEM v2 hourly (dispatch)" in WF
     # same group as the cron, scheduled guard, skip-on-discovery-error, 2 passes, no catch-up parsing
-    assert "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && 'maritime-monitor-v2-scheduled'" in WF
+    assert "((github.event_name == 'schedule' && github.event.schedule == '17 * * * *') || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && 'maritime-monitor-v2-scheduled'" in WF
     check = _job("check")
     assert 'if [ "$HOURLY" = 1 ]; then\n            python -m maritime_monitor.v2.runguard scheduled-check' in check
     assert 'if [ "$HOURLY" = 1 ]; then args+=(--on-error skip); fi' in check
     assert '[ "$HOURLY" != 1 ]; then\n            days=$(' in check
     assert "inputs.window == 'hourly'" in _job("discovery-notice")
-    assert "&& '2' || inputs.max_passes || '2'" in _job("process")
+    assert "&& '2' || (github.event_name == 'schedule' && github.event.schedule == '47 2,8,14,20 * * *' && '15') || inputs.max_passes || '2'" in _job("process")

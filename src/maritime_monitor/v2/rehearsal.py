@@ -24,10 +24,12 @@ def is_rehearsal(event_name: str, rehearsal: bool) -> bool:
     return event_name == "workflow_dispatch" and bool(rehearsal)
 
 
-def concurrency_group(event_name: str, rehearsal: bool) -> str:
+def concurrency_group(event_name: str, rehearsal: bool, window: str = "", schedule: str = "") -> str:
     if is_rehearsal(event_name, rehearsal):
         return REHEARSAL_GROUP
-    return SCHEDULED_GROUP if event_name == "schedule" else PRODUCTION_GROUP
+    hourly = (event_name == "schedule" and schedule != "47 2,8,14,20 * * *") or (
+        event_name == "workflow_dispatch" and not rehearsal and window == "hourly")
+    return SCHEDULED_GROUP if hourly else PRODUCTION_GROUP
 
 
 TEST_KEYS = ("forget", "fail", "stac429")

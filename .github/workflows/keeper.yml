@@ -4,17 +4,22 @@ name: Keeper (hourly pipeline watchdog)
 # miss runs. This workflow keeps it running using only GitHub: events created with GITHUB_TOKEN do not start runs,
 # EXCEPT workflow_dispatch, so a job with `actions: write` can start pipeline_v2.yml and itself.
 #
-# Each keeper run lasts about one hour. Every 15 minutes it checks whether an hourly-path production run (the cron,
-# or a dispatch with window=hourly) of pipeline_v2.yml was created in the last 70 minutes; if not, it dispatches one
-# (rehearsal=false window=hourly). It never dispatches while a real manual run (e.g. the catch-up) is queued or
-# running, and it never touches rehearsals. At the end it dispatches the next keeper run, so the chain continues
-# even when GitHub drops cron slots. The two schedules below are only there to restart a chain that broke.
+# Each keeper run lasts about one hour. Every 15 minutes it checks:
+#   - whether an hourly-path production run (the :17 cron, or a dispatch with window=hourly) of pipeline_v2.yml
+#     was created in the last 70 minutes; if not, it dispatches one (rehearsal=false window=hourly);
+#   - whether the latest catch-up slot (02:47/08:47/14:47/20:47 UTC) is overdue (40 min after the slot, so the
+#     pipeline cron can fire first), no manual/catch-up run is queued or running, and the known backlog in
+#     state/v2/passes.json is not empty; if so, it dispatches window=catchup=200 max_passes=15 alerts=false.
+# It never dispatches an hourly run while a real manual run (e.g. the catch-up) is queued or running, and it
+# never touches rehearsals. At the end it dispatches the next keeper run, so the chain continues even when
+# GitHub drops cron slots. The two schedules below are only there to restart a chain that broke.
 # The pipeline's check job also dispatches this workflow when no keeper run is queued or running, so each side
 # revives the other. Either side also re-enables the other if GitHub disabled it after 60 days of inactivity.
 #
 # One keeper at a time (concurrency group, nothing is cancelled while running; GitHub keeps only the newest pending
 # one). Duplicate hourly runs are harmless: nothing is due, so they end in about a minute.
 # Kill switch: repository variable MM_KEEPER=off (the keeper then only logs and does not chain).
+# Catch-up only: MM_CATCHUP=off (the keeper still watches the hourly pipeline).
 # Test: Run workflow with dry_run=true (logs what it would dispatch, dispatches nothing, does not chain).
 # Public repository: Actions minutes are free. If the repository were ever made private this workflow would use
 # about 24 runner-hours a day; set MM_KEEPER=off or remove it then.
@@ -56,6 +61,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PYTHONPATH: src
       MM_KEEPER: ${{ vars.MM_KEEPER }}
+      MM_CATCHUP: ${{ vars.MM_CATCHUP }}
       KEEPER_REF: ${{ github.event.repository.default_branch }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
       CHAIN: ${{ github.event_name != 'workflow_dispatch' && 'true' || (inputs.chain && 'true' || 'false') }}

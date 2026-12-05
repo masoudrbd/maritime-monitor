@@ -27,11 +27,19 @@ ACTIVE = {"in_progress", "queued", "waiting", "pending", "requested"}
 MAX_AGE_H = 8.0   # a run older than this is stuck, not active (jobs time out after 5.5 h)
 HOURLY_TITLE = "MEM v2 hourly (dispatch)"   # hourly run started through workflow_dispatch window=hourly
 REHEARSAL_TITLE = "MEM v2 rehearsal"   # run-name of rehearsals (pipeline_v2.yml); they never block real runs
+CATCHUP_TITLE = "MEM v2 catch-up"     # scheduled catch-up cron, or dispatch with window=catchup=
 
 
 def effective_event(r: dict) -> str | None:
-    """'schedule' for the cron and for an hourly run started by dispatch; the raw event otherwise."""
-    if HOURLY_TITLE.lower() in str(r.get("displayTitle") or "").lower():
+    """'schedule' for the hourly cron and for an hourly run started by dispatch; the raw event otherwise.
+
+    A catch-up run (cron or dispatch) counts as workflow_dispatch so it shares the manual
+    concurrency group and so an hourly run steps aside while it is queued or running.
+    """
+    title = str(r.get("displayTitle") or "").lower()
+    if CATCHUP_TITLE.lower() in title:
+        return "workflow_dispatch"
+    if HOURLY_TITLE.lower() in title:
         return "schedule"
     return r.get("event")
 

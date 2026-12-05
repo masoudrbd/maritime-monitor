@@ -61,10 +61,13 @@ def test_rehearsal_clock_string_sets_the_window_and_the_pretend_time():
 
 
 def test_hourly_cron_and_separate_concurrency_groups():
-    assert WF.count("- cron:") == 1 and 'cron: "17 * * * *"' in WF
+    assert WF.count("- cron:") == 2 and 'cron: "17 * * * *"' in WF and 'cron: "47 2,8,14,20 * * *"' in WF
     assert rehearsal.concurrency_group("schedule", True) == "maritime-monitor-v2-scheduled"
     assert rehearsal.concurrency_group("schedule", False) == "maritime-monitor-v2-scheduled"
+    assert rehearsal.concurrency_group("schedule", False, schedule="47 2,8,14,20 * * *") == "maritime-monitor-v2"
     assert rehearsal.concurrency_group("workflow_dispatch", False) == "maritime-monitor-v2"
+    assert rehearsal.concurrency_group("workflow_dispatch", False, window="hourly") == "maritime-monitor-v2-scheduled"
+    assert rehearsal.concurrency_group("workflow_dispatch", False, window="catchup=200") == "maritime-monitor-v2"
     assert rehearsal.concurrency_group("workflow_dispatch", True) == "maritime-monitor-v2-rehearsal"
     assert "maritime-monitor-v2-rehearsal" in WF
     assert "inputs.rehearsal != true" in WF
