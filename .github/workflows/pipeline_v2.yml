@@ -376,7 +376,7 @@ jobs:
           rc=0
           python -m maritime_monitor.v2.run "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/process.log" || rc=$?
           if [ "$rc" != 0 ]; then echo "process exited non-zero ($rc)"; fi
-          n=$(find "$MM_SITE_DIR/data" -name index_entry.json 2>/dev/null | wc -l)
+          n=$({ find "$MM_SITE_DIR/data" -name index_entry.json 2>/dev/null || true; } | wc -l)  # no data dir (every pass deferred/failed) must not abort the step under pipefail
           echo "has_passes=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           echo "passes ready: $n"; df -h "$MM_WORK_DIR" | tail -1
