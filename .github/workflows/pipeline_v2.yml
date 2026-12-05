@@ -26,6 +26,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'M
 # still fails on a scheduled run, check exits 0 ("skipped, will retry next hour") and no failure alert
 # is sent unless it has failed for 6 h in a row. A manual run (including catch-up) still fails.
 #
+# Keeper: GitHub's cron timer drops slots, so keeper.yml (its own chain of ~1 h runs, started with workflow_dispatch,
+# which GITHUB_TOKEN may do) dispatches this workflow with window=hourly when no hourly-path run started in the last
+# 70 minutes, and the check job below dispatches keeper.yml when no keeper run is active: each revives the other.
+#
 # Scheduled and manual runs use different concurrency groups (so a queued hourly run cannot replace a
 # pending manual catch-up). Guards keep them apart: an hourly run does nothing while a manual run is
 # queued or running; a manual production run waits for a running scheduled run (maritime_monitor.v2.runguard).
@@ -122,7 +126,7 @@ jobs:
     timeout-minutes: 100
     permissions:
       contents: read
-      actions: read   # runguard: list manual / scheduled runs
+      actions: write   # runguard lists runs; the keeper step may dispatch keeper.yml (hourly path only)
     outputs:
       n_todo: ${{ steps.d.outputs.n_todo || '0' }}
       catchup_days: ${{ steps.mode.outputs.catchup_days }}
@@ -156,6 +160,16 @@ jobs:
           elif [ "$REHEARSAL" != 1 ]; then
             python -m maritime_monitor.v2.runguard manual-wait --timeout-min 90
           fi
+      - name: Keep the keeper alive (hourly path only)
+        # The keeper (keeper.yml) restarts this pipeline when GitHub drops cron slots; this restarts the keeper when
+        # no keeper run is queued or running. Rehearsals and manual runs never do this. Never fails the run.
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MM_KEEPER: ${{ vars.MM_KEEPER }}
+          KEEPER_REF: ${{ github.event.repository.default_branch }}
+        run: python -m maritime_monitor.v2.keeper ensure-keeper
       - if: steps.guard.outputs.skip != '1'
         run: pip install -q requests shapely
       - name: Run mode (catch-up?)
