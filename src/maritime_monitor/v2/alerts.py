@@ -10,8 +10,8 @@ Channels
   email  one digest per qualifying tier through a provider adapter. Brevo (default): one contact list per tier,
          one campaign per tier per run; a contact on several tier lists gets only the lowest-bar digest.
          Buttondown (alternative): tag-filtered, or one Medium digest to the whole list without the tagging add-on.
-         Off until alerts.email.enabled is true and the provider key exists (BREVO_API_KEY).
-         A provider HTTP 403 (Brevo account under review) is logged and does not fail the run.
+         On when alerts.email.enabled is true (repo variable MM_EMAIL_ALERTS=1/0 overrides it)
+         and the provider key exists (BREVO_API_KEY). A provider HTTP 403 is logged and does not fail the run.
          At least 20 hours between email runs.
 
 Secrets are read from the environment and are never printed or logged.
@@ -769,6 +769,15 @@ def alerts_enabled(cfg: dict, env=None) -> bool:
     return bool(cfg.get("enabled"))
 
 
+def email_enabled(cfg: dict, env=None) -> bool:
+    """Email channel switch. MM_EMAIL_ALERTS=1/0 overrides alerts.email.enabled without a commit."""
+    env = os.environ if env is None else env
+    v = env.get("MM_EMAIL_ALERTS", "").strip()
+    if v in ("0", "1"):
+        return v == "1"
+    return bool((cfg.get("email") or {}).get("enabled", True))
+
+
 def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool = False, env=None, http=None,
                now: datetime | None = None, site_url: str | None = None, data_dir: Path | None = None) -> dict:
     """Register new passes, then send what each channel still owes. Mutates `log`. Returns a report."""
@@ -823,8 +832,8 @@ def run_alerts(before: dict, after: dict, cfg: dict, log: dict, *, dry_run: bool
     # ---- email: one digest per tier (lowest bar first); a contact on several tiers gets only the lowest.
     # A Brevo 403 (account under review) or any other email error is logged and does not fail the job.
     e_cfg = cfg.get("email", {})
-    if not e_cfg.get("enabled", True):
-        rep["notes"].append("email: disabled in config; skipped")
+    if not email_enabled(cfg, env):
+        rep["notes"].append("email: disabled in config / MM_EMAIL_ALERTS; skipped")
     else:
         try:
             _deliver_email(log, cfg, e_cfg, all_tiers, max_age, now, site, rep,
@@ -1019,6 +1028,7 @@ def main(argv=None) -> int:
     env = dict(os.environ)
     if a.dry_run and a.force_enabled:
         env.setdefault("MM_ALERTS", "1")
+        env.setdefault("MM_EMAIL_ALERTS", "1")
         env.setdefault("NTFY_TOPIC", "dry-run-topic")
         env.setdefault("BREVO_API_KEY", "dry-run")
         env.setdefault("BUTTONDOWN_API_KEY", "dry-run")

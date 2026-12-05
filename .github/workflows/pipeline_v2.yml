@@ -543,7 +543,7 @@ jobs:
   alerts:
     # Runs only after a successful production deploy. Does nothing unless alerts are enabled
     # (config/v2/pipeline.json alerts.enabled or repo variable MM_ALERTS=1).
-    # Email stays off while alerts.email.enabled is false (Brevo account under review).
+    # Email is on when alerts.email.enabled is true, unless repo variable MM_EMAIL_ALERTS is 0 (1 forces on).
     # A Brevo HTTP 403 is logged inside the alerts module and does not fail this job.
     # Catch-up runs (window=catchup=...) never alert: old passes are not news.
     needs: [check, deploy]
@@ -581,6 +581,7 @@ jobs:
         env:
           PYTHONPATH: src
           MM_ALERTS: ${{ vars.MM_ALERTS }}
+          MM_EMAIL_ALERTS: ${{ vars.MM_EMAIL_ALERTS }}
           MM_SITE_URL: ${{ vars.MM_SITE_URL }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}

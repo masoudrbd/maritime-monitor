@@ -341,17 +341,23 @@ def test_load_areas_from_geojson(tmp_path):
     assert alerts.load_areas(e, data_dir=tmp_path) == [21.5, 8.0]
 
 
-def test_config_tiers_ntfy_on_email_off_and_fallback_matches():
+def test_config_tiers_ntfy_and_email_on():
     c = pipeline_cfg()["alerts"]
     assert c["enabled"] is True
     assert c["ntfy"]["enabled"] is True
-    assert c["email"]["enabled"] is False
+    assert c["email"]["enabled"] is True
     assert [t["min_area_km2"] for t in c["tiers"]] == [25, 50, 75]
     assert [t["min_area_km2"] for t in alerts.DEFAULT_TIERS] == [25, 50, 75]
     assert [t["id"] for t in alerts.tiers_cfg({})] == ["all", "medium", "large"]
     assert c["email"]["provider"] == "brevo" and c["email"]["default_tier"] == "medium"
     assert c["preliminary_area_factor"] == 1.0
-    # The committed config sends push and does not call Brevo, even when the key is present.
+    assert c["email"]["brevo"]["list_ids"] == {"all": 4, "medium": 5, "large": 6}
+    assert c["email"]["brevo"]["sender_email"] == "alerts@masoudbanafsheh.com"
+
+
+def test_email_disabled_in_config_skips_brevo():
+    c = json.loads(json.dumps(pipeline_cfg()["alerts"]))
+    c["email"]["enabled"] = False
     http = BrevoFake()
     rep, log = run(index(OLD), index(OLD, NEW), cfg=c, env=ENV_BREVO, http=http)
     assert ntfy_posts(http)
@@ -359,6 +365,23 @@ def test_config_tiers_ntfy_on_email_off_and_fallback_matches():
     assert any("disabled" in n for n in rep["notes"])
     assert log["passes"][NEW["pass_id"]]["ntfy"]["all"]
     assert log["passes"][NEW["pass_id"]]["email"] == {}
+
+
+def test_mm_email_alerts_repo_variable_overrides_config():
+    c = json.loads(json.dumps(pipeline_cfg()["alerts"]))
+    assert c["email"]["enabled"] is True
+    http = BrevoFake()
+    rep, log = run(index(OLD), index(OLD, NEW), cfg=c, env={**ENV_BREVO, "MM_EMAIL_ALERTS": "0"}, http=http)
+    assert ntfy_posts(http)
+    assert http.posts("/emailCampaigns") == []
+    assert any("disabled" in n for n in rep["notes"])
+    assert log["passes"][NEW["pass_id"]]["email"] == {}
+
+    c["email"]["enabled"] = False
+    http = BrevoFake(lists=[{"id": 4, "name": "MEM all"}, {"id": 5, "name": "MEM medium"}, {"id": 6, "name": "MEM large"}])
+    rep, log = run(index(OLD), index(OLD, NEW), cfg=c, env={**ENV_BREVO, "MM_EMAIL_ALERTS": "1"}, http=http)
+    assert http.posts("/emailCampaigns")
+    assert log["passes"][NEW["pass_id"]]["email"]
 
 
 # ----------------------------------------------------------------------------- Brevo adapter

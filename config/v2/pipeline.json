@@ -63,7 +63,7 @@
  },
  "alerts": {
   "enabled": true,
-  "_enabled_note": "master switch for push and email. Repo variable MM_ALERTS=1/0 overrides it without a commit (1 forces on, 0 forces off, unset uses this flag). ntfy needs secret NTFY_TOPIC (the topic base; tier suffixes -all/-medium/-large are added). Email is a separate switch (alerts.email.enabled) and needs BREVO_API_KEY plus a verified sender. A Brevo HTTP 403 is logged and does not fail the alerts job.",
+  "_enabled_note": "master switch for push and email. Repo variable MM_ALERTS=1/0 overrides it without a commit (1 forces on, 0 forces off, unset uses this flag). ntfy needs secret NTFY_TOPIC (the topic base; tier suffixes -all/-medium/-large are added). Email is a separate switch (alerts.email.enabled, overridden by repo variable MM_EMAIL_ALERTS=1/0) and needs BREVO_API_KEY plus a verified sender. A Brevo HTTP 403 is logged and does not fail the alerts job.",
   "site_url": "https://masoudbanafsheh.com/wp-content/maritime-monitor/",
   "tiers": [
    {
@@ -103,8 +103,8 @@
    "max_per_run": 5
   },
   "email": {
-   "enabled": false,
-   "_enabled_note": "Off while the Brevo account is under review (the API returns 403). List ids, sender, and the Brevo adapter stay in place; set enabled to true after the account can send. While this is false the alerts job does not call Brevo. If it is turned on early, a 403 is logged and the job continues.",
+   "enabled": true,
+   "_enabled_note": "On as of 5 December 2026. Repo variable MM_EMAIL_ALERTS=1/0 overrides this without a commit (1 forces on, 0 forces off, unset uses this flag). Needs BREVO_API_KEY and a verified sender. A Brevo HTTP 403 is logged and does not fail the alerts job.",
    "provider": "brevo",
    "_providers": "brevo (default, implemented) | buttondown (alternative, implemented)",
    "default_tier": "medium",
