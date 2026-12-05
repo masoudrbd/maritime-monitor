@@ -12,6 +12,7 @@ from pathlib import Path
 from .settings import PRODUCT, parse_pass_id, parse_utc, rome_labels, study_area, utc_now_iso
 
 WIND_NOTE_NOT_RELEASED = "ERA5 not yet released for this pass; slicks use the radar-only wind gate and are re-processed when ERA5 arrives."
+WIND_NOTE_QUEUE_FULL = "ERA5 could not be requested yet (the Copernicus request queue is full); slicks use the radar-only wind gate and will be retried automatically."
 WIND_NOTE_QUEUE_TIMEOUT = "ERA5 download was still queued after the wait limit; slicks use the radar-only wind gate and will be retried on the next scheduled run."
 
 
@@ -52,7 +53,7 @@ def build_entry(pid: str, t_mid_utc: str, pass_dir: Path, model_src: str, era5_r
         "wind_available": model_src == "ERA5",
     }
     if model_src != "ERA5":
-        e["wind_note"] = WIND_NOTE_QUEUE_TIMEOUT if era5_reason == "queue_timeout" else WIND_NOTE_NOT_RELEASED
+        e["wind_note"] = {"queue_timeout": WIND_NOTE_QUEUE_TIMEOUT, "queue_full": WIND_NOTE_QUEUE_FULL}.get(era5_reason, WIND_NOTE_NOT_RELEASED)
     ro = pass_dir / "radar_overlay_3857.json"
     if ro.exists():
         m = json.loads(ro.read_text())
