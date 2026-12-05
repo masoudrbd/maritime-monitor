@@ -118,3 +118,16 @@ def test_rehearsal_options_reach_the_check_and_process_steps():
     assert _job("check").count("MM_REHEARSAL_OPTS: ${{ inputs.window }}") == 1
     assert _job("process").count("MM_REHEARSAL_OPTS: ${{ inputs.window }}") == 1
     assert "MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}" in _job("check")
+
+
+def test_rehearsal_runs_do_not_make_the_hourly_run_step_aside():
+    from datetime import datetime, timezone
+    from maritime_monitor.v2 import runguard
+
+    now = datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc)
+    runs = [{"databaseId": 1, "event": "workflow_dispatch", "status": "in_progress", "createdAt": "2026-12-05T08:50:00Z",
+             "displayTitle": "MEM v2 rehearsal"},
+            {"databaseId": 2, "event": "workflow_dispatch", "status": "queued", "createdAt": "2026-12-05T08:55:00Z",
+             "displayTitle": "Maritime Environmental Monitor v2 pipeline"}]
+    assert [r["databaseId"] for r in runguard.active_runs(runs, "workflow_dispatch", now)] == [2]
+    assert "run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'MEM v2 rehearsal'" in WF
