@@ -14,7 +14,8 @@ from pathlib import Path
 
 FOCUS_PASS = "20261126_S1D_R166_DES"
 OPENEO_SKIP = "SKIPPED (would use openEO credits)"
-PRODUCTION_GROUP = "maritime-monitor-v2"
+PRODUCTION_GROUP = "maritime-monitor-v2"            # manual production / catch-up runs
+SCHEDULED_GROUP = "maritime-monitor-v2-scheduled"   # the hourly cron (see runguard.py)
 REHEARSAL_GROUP = "maritime-monitor-v2-rehearsal"
 
 
@@ -24,7 +25,9 @@ def is_rehearsal(event_name: str, rehearsal: bool) -> bool:
 
 
 def concurrency_group(event_name: str, rehearsal: bool) -> str:
-    return REHEARSAL_GROUP if is_rehearsal(event_name, rehearsal) else PRODUCTION_GROUP
+    if is_rehearsal(event_name, rehearsal):
+        return REHEARSAL_GROUP
+    return SCHEDULED_GROUP if event_name == "schedule" else PRODUCTION_GROUP
 
 
 def parse_rehearsal_clock(text: str | None) -> tuple[int | None, str]:

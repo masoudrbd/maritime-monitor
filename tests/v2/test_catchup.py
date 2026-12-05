@@ -65,8 +65,8 @@ def test_catchup_report_counts_what_is_left(tmp_path):
     st = {"passes": {
         "P1": {"status": "published"},
         "P2": {"status": "era5_pending", "retry_after_utc": "2026-12-04T23:00:00Z"},  # queue timeout: due now
-        "P3": {"status": "failed", "attempts": 1},
-        "P4": {"status": "failed", "attempts": 3},
+        "P3": {"status": "failed", "attempts": 1, "fail_count": 1},
+        "P4": {"status": "failed_skipped", "attempts": 5, "fail_count": 5},
     }}
     rep = catchup.write_report(tmp_path / "c.json", todo=["P1", "P2", "P3", "P4", "P5", "P6"],
                                done=[{"pass_id": "P1", "model_src": "ERA5"},
@@ -177,5 +177,5 @@ def test_failure_notice_goes_to_ntfy_for_production_runs_only():
     job = _job("notify-failure")
     assert "failure() && !(github.event_name == 'workflow_dispatch' && inputs.rehearsal)" in job
     assert "needs: [check, process, deploy, alerts]" in job
-    assert "Title: MEM pipeline failed" in job
+    assert "maritime_monitor.v2.notices failure-alert" in job  # deduped, state-tracked (see test_hourly.py)
     assert "secrets.NTFY_TOPIC" in job and "RUN_URL" in job

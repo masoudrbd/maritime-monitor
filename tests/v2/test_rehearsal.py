@@ -60,12 +60,10 @@ def test_rehearsal_clock_string_sets_the_window_and_the_pretend_time():
         rehearsal.parse_rehearsal_clock("now=not-a-date")
 
 
-def test_cron_is_unchanged_and_rehearsal_is_a_separate_group():
-    assert 'cron: "30 4 * * *"' in WF
-    assert 'cron: "30 16 * * *"' in WF
-    assert 'cron: "15 10 * * *" ' in WF or 'cron: "15 10 * * *"' in WF
-    assert 'cron: "45 7 * * *"' in WF
-    assert rehearsal.concurrency_group("schedule", True) == "maritime-monitor-v2"
+def test_hourly_cron_and_separate_concurrency_groups():
+    assert WF.count("- cron:") == 1 and 'cron: "17 * * * *"' in WF
+    assert rehearsal.concurrency_group("schedule", True) == "maritime-monitor-v2-scheduled"
+    assert rehearsal.concurrency_group("schedule", False) == "maritime-monitor-v2-scheduled"
     assert rehearsal.concurrency_group("workflow_dispatch", False) == "maritime-monitor-v2"
     assert rehearsal.concurrency_group("workflow_dispatch", True) == "maritime-monitor-v2-rehearsal"
     assert "maritime-monitor-v2-rehearsal" in WF

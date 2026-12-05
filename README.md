@@ -104,12 +104,16 @@ are never dropped. Catch-up passes send no push or email alerts. ERA5 requests w
 that times out is published radar-only and picked up again by the next catch-up run. The job summary ends with
 **Passes left: N**; run again with the same inputs until it says 0.
 
-Any failed job of a scheduled or manual production run posts one ntfy notice titled *MEM pipeline failed* with the run link
-to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics). Subscribe to that topic name to receive it.
+### Schedule, retries and alerts
+
+- **Hourly run** (`17 * * * *`). It looks 10 days back and keeps a retry queue in `state/v2/passes.json`, so a slot that GitHub drops or delays is simply covered by the next hour. A run processes only when (a) a pass in the window is not done yet, (b) a failed pass is past its `next_retry_utc`, or (c) an ERA5 redo of a radar-only pass is due. Otherwise the cheap `check` job ends in about a minute and nothing is committed or uploaded.
+- **A pass that fails** is recorded in the state file (`fail_count`, `last_error`, `next_retry_utc`) and retried after 2 h, 4 h, 8 h, 8 h. After 5 failed tries (about 22 h) it becomes `failed_skipped`, one ntfy notice ("MEM: pass X skipped after 5 tries: reason") goes to the `NTFY_TOPIC` topic, and the pipeline never waits on it again. Retry it by hand with the `pass_id` input. One failing pass never stops the other passes or the deploy of the good ones; the site stays live.
+- **A pipeline-level failure** (discovery, deploy, state push) posts *MEM pipeline failed* with the run link to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics), at most once per 6 h per identical failure (`state/v2/notify_log.json`). Per-pass retries do not alert.
+- **Hourly and manual runs** use different concurrency groups (in one group, a queued hourly run would replace a pending manual catch-up, because GitHub keeps one pending run per group). An hourly run does nothing while a manual run is queued or running, and a manual production run waits (up to 90 min) for a running hourly run (`runguard.py`). Uploads are serialised by a job-level group on the deploy job. Runs read the latest state files from the default branch at the start, so a run that waited in the queue never works from stale state.
 
 ### Runner limits (design)
 
-- **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and the per-run pass limit (2 on scheduled runs) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–90 min.
+- **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and the per-run pass limit (2 on hourly runs) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–90 min.
 - **Disk.** One pass needs ~1.6 GB of sigma0 plus ~1 GB of scratch. The rasters are deleted after each pass; only viewer files (~5–10 MB per pass) move on as an artifact.
 - **RAM.** The COG read uses disk-backed arrays (`MM_LOWMEM`, on by default). Peak measured ~6.2 GB with 4 read threads; use `MM_READ_WORKERS=2` on 7 GB private runners. Vessel tiles use about 2 GB per worker (`MM_VESSEL_WORKERS`, default 2). Public-repo runners (4 vCPU / 16 GB) have headroom.
 

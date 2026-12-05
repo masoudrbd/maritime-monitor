@@ -108,6 +108,9 @@ def process_one(d: dict, backend: str, keep_rasters: bool = False, skip_optical:
             print(f"[{pid}] optical skipped: {type(e).__name__}: {e}")
 
     entry = build_entry(pid, t_mid, dest, res["model_src"], era5_reason=era5_reason)
+    sl = (entry.get("files") or {}).get("slicks")
+    if not sl or not (dest.parent / sl).exists():  # same rule the deploy applies; fail this pass, not the batch
+        raise RuntimeError("pass has no slicks file in its index entry")
     (dest / "index_entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1))
     if not keep_rasters:
         for p in (tif, P.raw_grd / pid):
@@ -185,15 +188,23 @@ def cmd_process(a) -> int:
                 mark_kw["era5_reason"] = r["era5_reason"]
             state.mark(st, d["pass_id"], status, now=now, **mark_kw)
             done.append(r)
-        except Exception as e:
+        except Exception as e:  # one bad pass never stops the others or the deploy of the good ones
             traceback.print_exc()
-            rec = st["passes"].get(d["pass_id"], {})
-            state.mark(st, d["pass_id"], "failed", now=now, t_mid_utc=d.get("t_mid_utc"),
-                       error=f"{type(e).__name__}: {e}"[:300], attempts=rec.get("attempts", 0) + 1)
+            rec = state.mark_failure(st, d["pass_id"], e, now=now, t_mid_utc=d.get("t_mid_utc"))
             failed.append(d["pass_id"])
+            nxt = rec.get("next_retry_utc")
+            print(f"[{d['pass_id']}] FAILED ({rec['fail_count']}/{state.MAX_FAILURES}): {rec['last_error']}; "
+                  + (f"next try after {nxt}" if nxt else "giving up (failed_skipped)"), flush=True)
+            shutil.rmtree(paths().pass_out(d["pass_id"]), ignore_errors=True)  # no half-built folder reaches the deploy
         if not a.no_state:
             state.save(st)
     print(json.dumps({"processed": done}, indent=1))
+    skipped_now = [p for p in failed if st["passes"].get(p, {}).get("status") == "failed_skipped"]
+    if skipped_now and os.environ.get("MM_REHEARSAL") != "1" and not a.no_state:
+        from .notices import notify_skipped
+
+        if notify_skipped(st, skipped_now):
+            state.save(st)  # stamps skip_notified_utc so the notice goes out only once
     if a.report:
         from .rehearsal import FOCUS_PASS, process_report
 
@@ -204,7 +215,9 @@ def cmd_process(a) -> int:
         crep = write_report(a.catchup_report, todo=selected, done=done, failed=failed, lookback_days=_lookback(a),
                             state=st, now=now)
         print(f"catch-up: processed {len(done)}, failed {len(failed)}, passes left {crep['n_left']}", flush=True)
-    return 0 if done or not todo else 1
+    # Per-pass failures are recorded in the state file (backoff, then failed_skipped) and are not a pipeline
+    # failure: exit 0 so the deploy of the good passes goes ahead. A crash outside the loop still exits non-zero.
+    return 0
 
 
 def cmd_deploy(a) -> int:
