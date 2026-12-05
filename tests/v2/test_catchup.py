@@ -160,9 +160,16 @@ def test_workflow_catchup_wiring():
     assert "maritime_monitor.v2.catchup parse" in check
     assert "--lookback-days \"$CATCHUP_DAYS\" --catchup" in check
     assert "--catchup --catchup-report" in process
-    assert "needs.check.outputs.catchup_days == ''" in alerts  # catch-up never alerts
+    assert "needs.check.outputs.catchup_days == ''" in alerts  # catch-up never alerts (no push, no email)
     assert "MM_ERA5_WAIT_MINUTES" in process
     assert "timeout-minutes: 330" in process
+    assert 'cron: "47 2,8,14,20 * * *"' in WF
+    assert "days=200" in check and "skip_catchup" in check and "MM_CATCHUP" in check
+    assert "MEM v2 catch-up" in WF
+    # the catch-up cron is not in the hourly concurrency group
+    assert "github.event.schedule == '17 * * * *'" in WF
+    assert "github.event.schedule == '47 2,8,14,20 * * *' && '15'" in process
+    assert "needs.check.outputs.n_todo != '0'" in WF  # empty backlog skips process/deploy
 
 
 def test_state_is_committed_after_a_successful_live_upload():

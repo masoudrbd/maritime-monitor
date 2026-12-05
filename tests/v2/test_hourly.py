@@ -317,6 +317,16 @@ def test_hourly_no_op_does_not_process_deploy_or_commit():
         assert "steps.guard.outputs.skip != '1'" in seg.split("- name:")[0] or "if: steps.guard.outputs.skip != '1'" in seg[:200]
 
 
+def test_catchup_run_counts_as_manual_for_the_guard():
+    """A catch-up cron has event=schedule but must not look like the hourly path."""
+    from maritime_monitor.v2.runguard import CATCHUP_TITLE, effective_event, active_runs
+    r = _run(8, "schedule", "in_progress")
+    r["displayTitle"] = CATCHUP_TITLE
+    assert effective_event(r) == "workflow_dispatch"
+    assert active_runs([r], "workflow_dispatch", T0)
+    assert not active_runs([r], "schedule", T0)
+
+
 def test_check_job_stays_cheap_light_installs_only_after_the_guard():
     check = _job("check")
     assert check.index("runguard") < check.index("pip install")

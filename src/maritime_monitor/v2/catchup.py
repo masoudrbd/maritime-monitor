@@ -1,14 +1,13 @@
 """Production catch-up: process every missing pass in a look-back window, a few passes per run.
 
-A manual run with rehearsal unchecked and the form field ``window`` set to ``catchup=<days>``
+A scheduled run (cron 47 2,8,14,20 * * *, i.e. every 6 h) or a dispatch with rehearsal
+unchecked and the form field ``window`` set to ``catchup=<days>`` (200 on the schedule)
 discovers all R057 ASC / R166 DES passes of the last <days> days that are not in
 state/v2/passes.json, plus radar-only passes whose ERA5 re-run is due (any age), and processes
-up to ``max_passes`` of them. Each finished pass is merged into the live data/index.json (the
-merge never drops a pass) and committed to the state file after the deploy succeeded.
-Catch-up passes are never announced by push or email. Re-run with the same inputs until the
-job summary says 0 passes left.
-
-Scheduled runs never take this path (they have no form inputs).
+up to ``max_passes`` of them (15 on the schedule). Each finished pass is merged into the live
+data/index.json (the merge never drops a pass) and committed to the state file after the
+deploy succeeded. Catch-up passes are never announced by push or email. The schedule continues
+until the job summary says 0 passes left; a manual re-run with the same inputs is also fine.
 """
 from __future__ import annotations
 
@@ -95,7 +94,7 @@ def render_summary(rep: dict) -> str:
                       "queue_full means the Copernicus (CDS) account queue is full; queued jobs finish in hours "
                       "and the next run reuses them."]
     lines += ["", f"**Passes left: {n_left}.** " + ("Done. No need to run the catch-up again." if n_left == 0 else
-                                                     "Run the workflow again with the same inputs"
+                                                     "The next scheduled catch-up (every 6 h) will continue, or Run the workflow again with the same inputs"
                                                      + (" after the CDS queue has cleared (a few hours)." if deferred else "."))]
     lines.append("")
     lines.append("Catch-up passes are not announced (no push, no email).")

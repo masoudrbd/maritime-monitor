@@ -127,6 +127,7 @@ def test_dry_run_dispatches_nothing_and_a_fresh_cron_run_means_no_dispatch(monke
     assert not gh.dispatched() and "DRY RUN would dispatch pipeline_v2.yml" in capsys.readouterr().out
     gh2 = FakeGh({"pipeline_v2.yml": [run(1, "schedule", "completed", 20)]})
     monkeypatch.setattr(keeper, "_gh", gh2)
+    monkeypatch.setattr(keeper, "known_catchup_backlog", lambda now=None: False)
     assert keeper.tick("o/r", "main", now=NOW)["dispatched"] is False and not gh2.dispatched()
 
 
@@ -187,6 +188,7 @@ def test_keeper_workflow_is_a_single_instance_chain_with_its_own_schedules():
     assert "keeper loop" in job and "keeper chain" in job
     assert "if: always() && env.CHAIN == 'true' && env.DRY_RUN != 'true'" in job
     assert "MM_KEEPER: ${{ vars.MM_KEEPER }}" in job
+    assert "MM_CATCHUP: ${{ vars.MM_CATCHUP }}" in job
 
 
 def test_keeper_dry_run_neither_dispatches_nor_chains():
@@ -201,7 +203,7 @@ def test_pipeline_check_job_revives_the_keeper_only_on_the_hourly_path():
     assert "keeper ensure-keeper" in check and "actions: write" in check
     i = check.index("Keep the keeper alive")
     seg = check[i:i + 900]
-    assert "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')" in seg
+    assert "(github.event_name == 'schedule' && github.event.schedule == '17 * * * *') || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')" in seg
     assert "continue-on-error: true" in seg  # a keeper problem never fails the pipeline
     # not in process/deploy/alerts, and no rehearsal path
     for j in ("process", "deploy", "alerts"):
@@ -233,3 +235,131 @@ def test_rehearsal_only_shows_a_keeper_plan_and_probes_dispatch_with_a_non_recur
     import pytest
     with pytest.raises(ValueError):
         rehearsal.parse_rehearsal_options("dispatchprobe=2")
+
+
+# ------------------------------------------------------------------ scheduled catch-up
+CATCHUP = "MEM v2 catch-up"
+SLOT = datetime(2026, 12, 5, 8, 47, tzinfo=timezone.utc)  # most recent slot at NOW 10:00Z
+
+
+def test_catchup_cron_is_not_an_hourly_path():
+    r = run(1, "schedule", "in_progress", 5, CATCHUP)
+    assert keeper.is_catchup_path(r) and not keeper.is_hourly_path(r)
+    assert keeper.is_hourly_path(run(2, "schedule", "completed", 5))
+    assert not keeper.is_catchup_path(run(3, "workflow_dispatch", "queued", 1, HOURLY))
+    assert keeper.is_catchup_path(run(4, "workflow_dispatch", "queued", 1, CATCHUP))
+
+
+def test_decide_catchup_waits_for_the_cron_then_dispatches_when_the_slot_is_overdue():
+    empty = []
+    at_slot = SLOT
+    just_after = SLOT + timedelta(minutes=10)
+    overdue = SLOT + timedelta(minutes=41)  # 09:28Z
+    # no dispatch during the grace window (the pipeline cron should fire)
+    go, why = keeper.decide_catchup(empty, just_after, backlog=True)
+    assert not go and "waiting for the scheduled catch-up cron" in why
+    go, why = keeper.decide_catchup(empty, overdue, backlog=True)
+    assert go and "overdue" in why and "never" in why
+    # a cron (or dispatch) that already started this slot is enough
+    started = [run(1, "schedule", "completed", int((NOW - SLOT).total_seconds() / 60), CATCHUP, conclusion="success")]
+    # run() dates from NOW, so mins_ago ~73 for an 08:47 start at NOW=10:00; use createdAt of the slot
+    started[0]["createdAt"] = SLOT.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert not keeper.decide_catchup(started, overdue, backlog=True)[0]
+
+
+def test_decide_catchup_skips_empty_backlog_kill_switches_and_an_active_manual_run():
+    overdue = SLOT + timedelta(minutes=41)
+    go, why = keeper.decide_catchup([], overdue, backlog=False)
+    assert not go and "backlog is empty" in why
+    go, why = keeper.decide_catchup([], overdue, catchup_killed=True, backlog=True)
+    assert not go and "MM_CATCHUP=off" in why
+    go, why = keeper.decide_catchup([], overdue, killed=True, backlog=True)
+    assert not go and "MM_KEEPER=off" in why
+    active = [run(9, "workflow_dispatch", "in_progress", 10, CATCHUP)]
+    go, why = keeper.decide_catchup(active, overdue, backlog=True)
+    assert not go and "manual/catch-up run 9" in why
+    # a running hourly run does not block the catch-up (runguard makes catch-up wait in the pipeline)
+    hourly = [run(3, "schedule", "in_progress", 5)]
+    go, _ = keeper.decide_catchup(hourly, overdue, backlog=True)
+    assert go
+
+
+def test_keeper_dispatches_catchup_with_production_inputs_when_the_slot_was_dropped(monkeypatch):
+    monkeypatch.delenv("MM_KEEPER", raising=False)
+    monkeypatch.delenv("MM_CATCHUP", raising=False)
+    monkeypatch.setattr(keeper, "known_catchup_backlog", lambda now=None: True)
+    # hourly cron ran recently, so this tick is only about catch-up
+    gh = FakeGh({"pipeline_v2.yml": [run(1, "schedule", "completed", 20, conclusion="success")]})
+    monkeypatch.setattr(keeper, "_gh", gh)
+    overdue = SLOT + timedelta(minutes=50)
+    res = keeper.tick("o/r", "main", now=overdue)
+    assert res["catchup_dispatched"] and not res["dispatched"]
+    (d,) = gh.dispatched()
+    joined = " ".join(d)
+    assert d[:3] == ["workflow", "run", "pipeline_v2.yml"]
+    assert "rehearsal=false" in joined and "window=catchup=200" in joined
+    assert "max_passes=15" in joined and "alerts=false" in joined
+    assert "rehearsal=true" not in joined
+
+
+def test_keeper_does_not_dispatch_catchup_when_backlog_is_empty(monkeypatch):
+    monkeypatch.delenv("MM_KEEPER", raising=False)
+    monkeypatch.delenv("MM_CATCHUP", raising=False)
+    monkeypatch.setattr(keeper, "known_catchup_backlog", lambda now=None: False)
+    gh = FakeGh({"pipeline_v2.yml": [run(1, "schedule", "completed", 20, conclusion="success")]})
+    monkeypatch.setattr(keeper, "_gh", gh)
+    overdue = SLOT + timedelta(minutes=50)
+    res = keeper.tick("o/r", "main", now=overdue)
+    assert not res["catchup_dispatched"] and "backlog is empty" in res["catchup_reason"]
+    assert not gh.dispatched()
+
+
+def test_when_hourly_and_catchup_are_both_due_hourly_goes_first(monkeypatch):
+    monkeypatch.delenv("MM_KEEPER", raising=False)
+    monkeypatch.delenv("MM_CATCHUP", raising=False)
+    monkeypatch.setattr(keeper, "known_catchup_backlog", lambda now=None: True)
+    gh = FakeGh({"pipeline_v2.yml": [run(1, "schedule", "completed", 130, conclusion="success")]})
+    monkeypatch.setattr(keeper, "_gh", gh)
+    overdue = SLOT + timedelta(minutes=50)
+    res = keeper.tick("o/r", "main", now=overdue)
+    assert res["dispatched"] and not res["catchup_dispatched"]
+    (d,) = gh.dispatched()
+    assert "window=hourly" in " ".join(d) and "catchup=" not in " ".join(d)
+    assert "next tick" in res["catchup_reason"]
+
+
+def test_catchup_kill_switch_does_not_stop_hourly_dispatch(monkeypatch):
+    monkeypatch.delenv("MM_KEEPER", raising=False)
+    monkeypatch.setenv("MM_CATCHUP", "off")
+    monkeypatch.setattr(keeper, "known_catchup_backlog", lambda now=None: True)
+    gh = FakeGh({"pipeline_v2.yml": [run(1, "schedule", "completed", 130, conclusion="success")]})
+    monkeypatch.setattr(keeper, "_gh", gh)
+    res = keeper.tick("o/r", "main", now=NOW)
+    assert res["dispatched"] and not res["catchup_dispatched"]
+    assert "MM_CATCHUP=off" in res["catchup_reason"]
+    (d,) = gh.dispatched()
+    assert "window=hourly" in " ".join(d)
+
+
+def test_most_recent_catchup_slot_wraps_midnight():
+    t = datetime(2026, 12, 6, 1, 0, tzinfo=timezone.utc)  # after 20:47, before 02:47
+    assert keeper.most_recent_catchup_slot(t) == datetime(2026, 12, 5, 20, 47, tzinfo=timezone.utc)
+    assert keeper.most_recent_catchup_slot(SLOT) == SLOT
+
+
+def test_workflow_schedules_catchup_on_the_manual_group_with_no_alerts():
+    assert f'cron: "{keeper.CATCHUP_CRON}"' in PWF
+    # catch-up cron / dispatch share the manual group, not the hourly one
+    assert "github.event.schedule == '17 * * * *'" in PWF
+    assert "startsWith(inputs.window, 'catchup=')" in PWF
+    assert "MEM v2 catch-up" in PWF
+    assert "days=200" in PWF
+    assert "skip_catchup" in PWF and "MM_CATCHUP" in PWF
+    # 15 passes on the catch-up cron; alerts stay off when catchup_days is set
+    assert "github.event.schedule == '47 2,8,14,20 * * *' && '15'" in PWF
+    alerts = _job(PWF, "alerts")
+    assert "needs.check.outputs.catchup_days == ''" in alerts
+    # keeper never dispatches a rehearsal or an email-on catch-up
+    src = (REPO / "src/maritime_monitor/v2/keeper.py").read_text()
+    assert 'CATCHUP_FIELDS' in src and '"alerts": "false"' in src
+    assert "rehearsal=true" not in KWF
