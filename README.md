@@ -113,6 +113,25 @@ that times out is published radar-only and picked up again by the next catch-up 
 - **A pipeline-level failure** (deploy, state push, or a manual discovery failure) posts *MEM pipeline failed* with the run link to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics), at most once per 6 h per identical failure (`state/v2/notify_log.json`). Per-pass retries do not alert.
 - **Hourly and manual runs** use different concurrency groups (in one group, a queued hourly run would replace a pending manual catch-up, because GitHub keeps one pending run per group). An hourly run does nothing while a manual run is queued or running, and a manual production run waits (up to 90 min) for a running hourly run (`runguard.py`). Uploads are serialised by a job-level group on the deploy job. Runs read the latest state files from the default branch at the start, so a run that waited in the queue never works from stale state.
 
+### Keeper: keeping the hourly run alive with GitHub only
+
+GitHub's cron timer is best-effort and drops slots (the hourly `17 * * * *` run, and even the 2-hourly AIS recorder, fire only a few
+times a day). Nothing outside GitHub is needed to cover that:
+
+- `keeper.yml` runs as a chain of ~1 h jobs. Every 15 min it checks the run list; if no hourly-path production run of `pipeline_v2.yml`
+  (the cron, or a dispatch with `window=hourly`) was created in the last 70 min, it dispatches one with `rehearsal=false window=hourly`.
+  It does nothing while a real manual run (e.g. a catch-up) is queued or running, and it never touches rehearsals. At the end of the cycle
+  it dispatches itself for the next one. `workflow_dispatch` is the one event a `GITHUB_TOKEN` is allowed to create, so no personal token is needed.
+- `keeper.yml` also has its own two cron lines (`41 * * * *`, `11 */2 * * *`), which only restart a chain that broke.
+- The pipeline's `check` job dispatches `keeper.yml` when no keeper run is queued or running, so each side revives the other.
+  Either side re-enables the other if GitHub disabled it for 60 days of inactivity (`disabled_inactivity`); a workflow disabled by hand stays off.
+- One keeper at a time (concurrency group, nothing cancelled while running). Duplicate hourly runs are harmless (nothing due = about a minute).
+- Kill switch: repository variable `MM_KEEPER=off`. Test: run *Keeper* with `dry_run=true` (logs what it would dispatch, dispatches and chains nothing).
+- Public repository: minutes are free. A private repository would use about 24 runner-hours a day for the keeper; turn it off then.
+
+Manual equivalent of one keeper dispatch: `gh workflow run pipeline_v2.yml -f rehearsal=false -f window=hourly`.
+`window=hourly` behaves like the cron: same concurrency group, steps aside for a manual run, 2 passes, quiet discovery skip.
+
 ### Rehearsal test keys
 
 A rehearsal (rehearsal checked) never pushes state, uploads only to the preview folder, and posts TEST notices only to the

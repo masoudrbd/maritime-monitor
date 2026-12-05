@@ -1,0 +1,78 @@
+name: Keeper (hourly pipeline watchdog)
+
+# GitHub's cron timer is best-effort and drops slots, so the hourly pipeline (pipeline_v2.yml, cron 17 * * * *) can
+# miss runs. This workflow keeps it running using only GitHub: events created with GITHUB_TOKEN do not start runs,
+# EXCEPT workflow_dispatch, so a job with `actions: write` can start pipeline_v2.yml and itself.
+#
+# Each keeper run lasts about one hour. Every 15 minutes it checks whether an hourly-path production run (the cron,
+# or a dispatch with window=hourly) of pipeline_v2.yml was created in the last 70 minutes; if not, it dispatches one
+# (rehearsal=false window=hourly). It never dispatches while a real manual run (e.g. the catch-up) is queued or
+# running, and it never touches rehearsals. At the end it dispatches the next keeper run, so the chain continues
+# even when GitHub drops cron slots. The two schedules below are only there to restart a chain that broke.
+# The pipeline's check job also dispatches this workflow when no keeper run is queued or running, so each side
+# revives the other. Either side also re-enables the other if GitHub disabled it after 60 days of inactivity.
+#
+# One keeper at a time (concurrency group, nothing is cancelled while running; GitHub keeps only the newest pending
+# one). Duplicate hourly runs are harmless: nothing is due, so they end in about a minute.
+# Kill switch: repository variable MM_KEEPER=off (the keeper then only logs and does not chain).
+# Test: Run workflow with dry_run=true (logs what it would dispatch, dispatches nothing, does not chain).
+# Public repository: Actions minutes are free. If the repository were ever made private this workflow would use
+# about 24 runner-hours a day; set MM_KEEPER=off or remove it then.
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+    - cron: "11 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log what would be dispatched; dispatch nothing and do not chain."
+        type: boolean
+        default: false
+      chain:
+        description: "Dispatch the next keeper run at the end (leave on)."
+        type: boolean
+        default: true
+      cycle_minutes:
+        description: "Length of this cycle in minutes (default 55; use 1 to test)."
+        required: false
+        default: "55"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maritime-monitor-keeper
+  cancel-in-progress: false
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    permissions:
+      contents: read
+      actions: write   # dispatch pipeline_v2.yml and keeper.yml; re-enable them if disabled for inactivity
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: src
+      MM_KEEPER: ${{ vars.MM_KEEPER }}
+      KEEPER_REF: ${{ github.event.repository.default_branch }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+      CHAIN: ${{ github.event_name != 'workflow_dispatch' && 'true' || (inputs.chain && 'true' || 'false') }}
+      CYCLE_MINUTES: ${{ inputs.cycle_minutes || '55' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Watch the hourly pipeline for one cycle
+        continue-on-error: true   # a failure here must still lead to the next cycle below
+        run: |
+          flags=()
+          if [ "$DRY_RUN" = true ]; then flags+=(--dry-run); fi
+          python3 -m maritime_monitor.v2.keeper loop --cycle-minutes "$CYCLE_MINUTES" "${flags[@]}"
+      - name: Start the next cycle
+        if: always() && env.CHAIN == 'true' && env.DRY_RUN != 'true'
+        run: |
+          for _ in 1 2 3; do
+            if python3 -m maritime_monitor.v2.keeper chain; then exit 0; fi
+            sleep 20
+          done
+          echo "::warning::could not dispatch the next keeper cycle; the pipeline's check job or the keeper cron will restart it"

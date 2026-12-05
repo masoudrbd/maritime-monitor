@@ -1,6 +1,6 @@
 name: Maritime Environmental Monitor v2 pipeline
-# Rehearsals get their own run name so runguard.py can tell them apart in the run list.
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'MEM v2 rehearsal' || 'Maritime Environmental Monitor v2 pipeline' }}
+# Rehearsals and hourly-by-dispatch runs get their own run names so runguard.py can tell them apart in the run list.
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'MEM v2 rehearsal' || (github.event_name == 'workflow_dispatch' && inputs.window == 'hourly' && 'MEM v2 hourly (dispatch)' || 'Maritime Environmental Monitor v2 pipeline') }}
 
 # Discover new Sentinel-1 passes (R057 ASC, R166 DES), compute sigma0 from the free CDSE COG
 # partial read (0 openEO credits), detect slicks (v2, gate C) and radar vessels (v3b CFAR), add ERA5 wind,
@@ -25,6 +25,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'M
 # with exponential backoff, jitter, and Retry-After, up to about 10 minutes for discovery. If discovery
 # still fails on a scheduled run, check exits 0 ("skipped, will retry next hour") and no failure alert
 # is sent unless it has failed for 6 h in a row. A manual run (including catch-up) still fails.
+#
+# Keeper: GitHub's cron timer drops slots, so keeper.yml (its own chain of ~1 h runs, started with workflow_dispatch,
+# which GITHUB_TOKEN may do) dispatches this workflow with window=hourly when no hourly-path run started in the last
+# 70 minutes, and the check job below dispatches keeper.yml when no keeper run is active: each revives the other.
 #
 # Scheduled and manual runs use different concurrency groups (so a queued hourly run cannot replace a
 # pending manual catch-up). Guards keep them apart: an hourly run does nothing while a manual run is
@@ -83,7 +87,7 @@ on:
         type: boolean
         default: true
       window:
-        description: "Real run (rehearsal unchecked): catchup=200 processes ALL missing passes of the last 200 days, max_passes per run; empty = normal run. Rehearsal: empty = last 21 days, or since=21;now=2026-12-06T02:15:00Z"
+        description: "Real run (rehearsal unchecked): catchup=200 processes ALL missing passes of the last 200 days, max_passes per run; hourly = exactly what the hourly cron does (for an external trigger); empty = normal manual run. Rehearsal: empty = last 21 days, or since=21;now=2026-12-06T02:15:00Z"
         required: false
         default: ""
       test_email:
@@ -106,7 +110,7 @@ concurrency:
   # Three groups, none cancels a running job. Rehearsals never block real runs. Hourly runs have their own
   # group so a queued hourly run cannot replace a pending manual catch-up (GitHub keeps one pending run
   # per group); runguard.py keeps scheduled and manual production runs from overlapping.
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'maritime-monitor-v2-rehearsal' || (github.event_name == 'schedule' && 'maritime-monitor-v2-scheduled' || 'maritime-monitor-v2') }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'maritime-monitor-v2-rehearsal' || ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && 'maritime-monitor-v2-scheduled' || 'maritime-monitor-v2') }}
   cancel-in-progress: false
 
 env:
@@ -122,7 +126,7 @@ jobs:
     timeout-minutes: 100
     permissions:
       contents: read
-      actions: read   # runguard: list manual / scheduled runs
+      actions: write   # runguard lists runs; the keeper step may dispatch keeper.yml (hourly path only)
     outputs:
       n_todo: ${{ steps.d.outputs.n_todo || '0' }}
       catchup_days: ${{ steps.mode.outputs.catchup_days }}
@@ -148,13 +152,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          HOURLY: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && '1' || '0' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
         run: |
-          if [ "$EVENT" = schedule ]; then
+          if [ "$HOURLY" = 1 ]; then
             python -m maritime_monitor.v2.runguard scheduled-check
           elif [ "$REHEARSAL" != 1 ]; then
             python -m maritime_monitor.v2.runguard manual-wait --timeout-min 90
           fi
+      - name: Keep the keeper alive (hourly path only)
+        # The keeper (keeper.yml) restarts this pipeline when GitHub drops cron slots; this restarts the keeper when
+        # no keeper run is queued or running. Rehearsals and manual runs never do this. Never fails the run.
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MM_KEEPER: ${{ vars.MM_KEEPER }}
+          KEEPER_REF: ${{ github.event.repository.default_branch }}
+        run: python -m maritime_monitor.v2.keeper ensure-keeper
+      - name: Keeper plan (rehearsal, logs only)
+        # Shows what the keeper would do right now with this token; dispatches and enables nothing.
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MM_KEEPER: ${{ vars.MM_KEEPER }}
+        run: |
+          python -m maritime_monitor.v2.keeper tick --dry-run
+          python -m maritime_monitor.v2.keeper ensure-keeper --dry-run
+      - name: Dispatch probe (rehearsal test key dispatchprobe=1 only)
+        # Proves that GITHUB_TOKEN with actions: write can start a workflow: dispatches one no-op rehearsal
+        # (clock before any pass, nothing due). The child has no probe key, so it cannot recurse.
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal && contains(inputs.window, 'dispatchprobe=1')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: gh workflow run pipeline_v2.yml --ref "$REF" -f rehearsal=true -f window='since=1;now=2026-12-01T12:00:00Z' -f max_passes=1
       - if: steps.guard.outputs.skip != '1'
         run: pip install -q requests shapely
       - name: Run mode (catch-up?)
@@ -164,12 +197,13 @@ jobs:
           IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           WINDOW: ${{ inputs.window }}
+          HOURLY: ${{ (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly') && '1' || '0' }}
           PASS_ID: ${{ inputs.pass_id }}
           DEPLOY_TARGET: ${{ inputs.deploy_target || 'production' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: |
           days=""
-          if [ "$IS_DISPATCH" = 1 ] && [ "$REHEARSAL" != 1 ]; then
+          if [ "$IS_DISPATCH" = 1 ] && [ "$REHEARSAL" != 1 ] && [ "$HOURLY" != 1 ]; then
             days=$(python -m maritime_monitor.v2.catchup parse "$WINDOW")
           fi
           if [ -n "$days" ]; then
@@ -189,13 +223,14 @@ jobs:
           REHEARSAL_CLOCK: ${{ inputs.window }}
           CATCHUP_DAYS: ${{ steps.mode.outputs.catchup_days }}
           EVENT: ${{ github.event_name }}
+          HOURLY: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && '1' || '0' }}
           # rehearsal-only test keys in the window field (forget=, fail=, stac429=); ignored unless MM_REHEARSAL=1
           MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           MM_REHEARSAL_OPTS: ${{ inputs.window }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           args=(discover --out "$RUNNER_TEMP/todo.json")
-          if [ "$EVENT" = schedule ]; then args+=(--on-error skip); fi
+          if [ "$HOURLY" = 1 ]; then args+=(--on-error skip); fi
           if [ -n "$CATCHUP_DAYS" ]; then args+=(--lookback-days "$CATCHUP_DAYS" --catchup); fi
           if [ "$REHEARSAL" = 1 ]; then
             mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
@@ -213,7 +248,7 @@ jobs:
     # 6 h in a row. It also clears the outage once discovery succeeds again. It never fails
     # the workflow (a problem here must not look like a pipeline failure).
     needs: check
-    if: github.event_name == 'schedule' && needs.check.result == 'success' && (needs.check.outputs.discovery_skipped == '1' || needs.check.outputs.clear_outage == '1')
+    if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && needs.check.result == 'success' && (needs.check.outputs.discovery_skipped == '1' || needs.check.outputs.clear_outage == '1')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -300,7 +335,7 @@ jobs:
           AIS_API_KEY: ${{ secrets.AIS_API_KEY }}   # optional; AIS matching is off unless enabled in config/v2/pipeline.json
           MM_ALLOW_OPENEO: ${{ (inputs.backend == 'openeo' && vars.MM_ALLOW_OPENEO == '1') && '1' || '0' }}
           PASS_ID: ${{ inputs.pass_id }}
-          MAX_PASSES: ${{ inputs.max_passes || '2' }}
+          MAX_PASSES: ${{ (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly') && '2' || inputs.max_passes || '2' }}
           BACKEND: ${{ inputs.backend || 'cdse_cog' }}
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}

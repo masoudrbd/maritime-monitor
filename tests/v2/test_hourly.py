@@ -327,7 +327,7 @@ def test_scheduled_and_manual_runs_use_separate_groups_and_never_cancel():
     assert "cancel-in-progress: false" in WF and "cancel-in-progress: true" not in WF
     assert "maritime-monitor-v2-scheduled" in WF
     assert "runguard scheduled-check" in WF and "runguard manual-wait" in WF
-    assert "actions: read" in _job("check")
+    assert "actions: write" in _job("check")
     assert "maritime-monitor-v2-deploy" in _job("deploy")  # one upload at a time
 
 

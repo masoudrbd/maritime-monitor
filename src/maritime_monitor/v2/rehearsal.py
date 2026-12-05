@@ -41,11 +41,13 @@ def parse_rehearsal_options(text: str | None) -> dict:
       ``forget=PID[,PID]``  treat these passes as absent from the state (so they look new),
       ``fail=PID[,PID]``    force a failure of these passes (exercises the retry bookkeeping),
       ``stac429=N``         the first N STAC requests get a synthetic HTTP 429 (exercises the retries).
+      ``dispatchprobe=1``   the check job dispatches ONE no-op rehearsal with GITHUB_TOKEN (proves a workflow can
+                            start another; the child has no probe key, so it cannot recurse).
     """
     from .settings import parse_pass_id, parse_utc
 
     raw = (text or "").strip()
-    out: dict = {"since": None, "now": "", "forget": [], "fail": [], "stac429": 0}
+    out: dict = {"since": None, "now": "", "forget": [], "fail": [], "stac429": 0, "dispatchprobe": False}
     if not raw:
         return out
     seen: set[str] = set()
@@ -73,12 +75,16 @@ def parse_rehearsal_options(text: str | None) -> dict:
             for pid in ids:
                 parse_pass_id(pid)  # raises on a malformed id
             out[key] = ids
+        elif key == "dispatchprobe":
+            if value != "1":
+                raise ValueError("rehearsal_clock dispatchprobe must be 1")
+            out["dispatchprobe"] = True
         elif key == "stac429":
             if not value.isdigit() or not 0 < int(value) <= 20:
                 raise ValueError("rehearsal_clock stac429 must be 1..20")
             out["stac429"] = int(value)
         else:
-            raise ValueError(f"rehearsal_clock unknown key {key!r} (use since, now, forget, fail, stac429)")
+            raise ValueError(f"rehearsal_clock unknown key {key!r} (use since, now, forget, fail, stac429, dispatchprobe)")
     return out
 
 
