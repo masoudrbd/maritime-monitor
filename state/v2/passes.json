@@ -687,18 +687,17 @@
    "source": "published before the GitHub Actions pipeline"
   },
   "20261126_S1D_R166_DES": {
-   "attempts": 2,
+   "attempts": 3,
    "t_mid_utc": "2026-11-26T02:14:49",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
     "slicks": 42,
-    "slicks_with_source": 21,
+    "slicks_with_source": 30,
     "ships": 1068
    },
-   "processed_utc": "2026-12-04T14:36:52Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-04T14:36:52Z",
-   "retry_after_utc": "2026-12-02T02:14:49Z"
+   "processed_utc": "2026-12-05T14:50:28Z",
+   "status": "published",
+   "updated_utc": "2026-12-05T14:50:28Z"
   },
   "20261130_S1D_R057_ASC": {
    "attempts": 1,
@@ -729,5 +728,5 @@
    "retry_after_utc": "2026-12-08T02:14:43Z"
   }
  },
- "updated_utc": "2026-12-05T14:31:38Z"
+ "updated_utc": "2026-12-05T14:50:28Z"
 }
