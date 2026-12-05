@@ -15,7 +15,7 @@ P1, P2 = "20261202_S1C_R166_DES", "20261130_S1D_R057_ASC"
 def test_window_accepts_test_keys_and_old_parser_ignores_them():
     s = f"since=10;now=2026-12-02T06:00:00Z;forget={P1},{P2};fail={P2};stac429=2"
     o = rehearsal.parse_rehearsal_options(s)
-    assert o == {"since": 10, "now": "2026-12-02T06:00:00Z", "forget": [P1, P2], "fail": [P2], "stac429": 2}
+    assert o == {"since": 10, "now": "2026-12-02T06:00:00Z", "forget": [P1, P2], "fail": [P2], "stac429": 2, "dispatchprobe": False}
     assert rehearsal.parse_rehearsal_clock(s) == (10, "2026-12-02T06:00:00Z")
     for bad in ("forget=", "fail=nope", "stac429=0", "stac429=99", "foo=1"):
         with pytest.raises(ValueError):

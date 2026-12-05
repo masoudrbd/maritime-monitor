@@ -215,3 +215,21 @@ def test_keeper_module_is_stdlib_only_so_the_keeper_job_needs_no_pip():
     for bad in ("import requests", "import yaml", "from shapely", "import numpy"):
         assert bad not in src
     assert "pip install" not in KWF
+
+
+def test_rehearsal_only_shows_a_keeper_plan_and_probes_dispatch_with_a_non_recursive_child():
+    check = _job(PWF, "check")
+    plan = check[check.index("Keeper plan (rehearsal, logs only)"):]
+    plan = plan[:plan.index("      - name: Dispatch probe")]
+    assert "inputs.rehearsal" in plan and "--dry-run" in plan and "keeper tick" in plan
+    probe = check[check.index("Dispatch probe"):]
+    probe = probe[:probe.index("      - if: steps.guard")]
+    assert "contains(inputs.window, 'dispatchprobe=1')" in probe and "inputs.rehearsal" in probe
+    # the child is a rehearsal whose window carries no probe key
+    assert "-f rehearsal=true" in probe and "dispatchprobe" not in probe.split("window=")[1].split("--")[0]
+    from maritime_monitor.v2 import rehearsal
+    assert rehearsal.parse_rehearsal_options("dispatchprobe=1")["dispatchprobe"] is True
+    assert rehearsal.parse_rehearsal_clock("since=1;now=2026-12-01T12:00:00Z;dispatchprobe=1") == (1, "2026-12-01T12:00:00Z")
+    import pytest
+    with pytest.raises(ValueError):
+        rehearsal.parse_rehearsal_options("dispatchprobe=2")

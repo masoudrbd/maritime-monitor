@@ -170,6 +170,24 @@ jobs:
           MM_KEEPER: ${{ vars.MM_KEEPER }}
           KEEPER_REF: ${{ github.event.repository.default_branch }}
         run: python -m maritime_monitor.v2.keeper ensure-keeper
+      - name: Keeper plan (rehearsal, logs only)
+        # Shows what the keeper would do right now with this token; dispatches and enables nothing.
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MM_KEEPER: ${{ vars.MM_KEEPER }}
+        run: |
+          python -m maritime_monitor.v2.keeper tick --dry-run
+          python -m maritime_monitor.v2.keeper ensure-keeper --dry-run
+      - name: Dispatch probe (rehearsal test key dispatchprobe=1 only)
+        # Proves that GITHUB_TOKEN with actions: write can start a workflow: dispatches one no-op rehearsal
+        # (clock before any pass, nothing due). The child has no probe key, so it cannot recurse.
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearsal && contains(inputs.window, 'dispatchprobe=1')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: gh workflow run pipeline_v2.yml --ref "$REF" -f rehearsal=true -f window='since=1;now=2026-12-01T12:00:00Z' -f max_passes=1
       - if: steps.guard.outputs.skip != '1'
         run: pip install -q requests shapely
       - name: Run mode (catch-up?)
