@@ -30,19 +30,24 @@ def concurrency_group(event_name: str, rehearsal: bool) -> str:
     return SCHEDULED_GROUP if event_name == "schedule" else PRODUCTION_GROUP
 
 
-def parse_rehearsal_clock(text: str | None) -> tuple[int | None, str]:
-    """Split one form field into (since_days, simulate_now).
+TEST_KEYS = ("forget", "fail", "stac429")
 
-    Empty means "caller default" for the window and the real clock for the time.
-    ``since=21;now=2026-12-06T02:15:00Z`` sets both. Either key may be omitted.
+
+def parse_rehearsal_options(text: str | None) -> dict:
+    """All keys of the rehearsal window field.
+
+    ``since=21``  look-back days;  ``now=2026-12-06T02:15:00Z``  pretend clock.
+    Test-only keys (honoured only when MM_REHEARSAL=1, i.e. a rehearsal):
+      ``forget=PID[,PID]``  treat these passes as absent from the state (so they look new),
+      ``fail=PID[,PID]``    force a failure of these passes (exercises the retry bookkeeping),
+      ``stac429=N``         the first N STAC requests get a synthetic HTTP 429 (exercises the retries).
     """
-    from .settings import parse_utc
+    from .settings import parse_pass_id, parse_utc
 
     raw = (text or "").strip()
+    out: dict = {"since": None, "now": "", "forget": [], "fail": [], "stac429": 0}
     if not raw:
-        return None, ""
-    since: int | None = None
-    now = ""
+        return out
     seen: set[str] = set()
     for part in raw.split(";"):
         part = part.strip()
@@ -50,20 +55,51 @@ def parse_rehearsal_clock(text: str | None) -> tuple[int | None, str]:
             continue
         if "=" not in part:
             raise ValueError(f"rehearsal_clock entry {part!r} must look like since=21 or now=2026-12-06T02:15:00Z")
-        key, value = (p.strip() for p in part.split("=", 1))
+        key, value = (x.strip() for x in part.split("=", 1))
         if key in seen:
             raise ValueError(f"rehearsal_clock repeats {key}")
         seen.add(key)
         if key == "since":
             if not value.isdigit() or int(value) < 1:
                 raise ValueError("rehearsal_clock since must be a positive number of days")
-            since = int(value)
+            out["since"] = int(value)
         elif key == "now":
             parse_utc(value)
-            now = value
+            out["now"] = value
+        elif key in ("forget", "fail"):
+            ids = [v.strip() for v in value.split(",") if v.strip()]
+            if not ids:
+                raise ValueError(f"rehearsal_clock {key} needs at least one pass id")
+            for pid in ids:
+                parse_pass_id(pid)  # raises on a malformed id
+            out[key] = ids
+        elif key == "stac429":
+            if not value.isdigit() or not 0 < int(value) <= 20:
+                raise ValueError("rehearsal_clock stac429 must be 1..20")
+            out["stac429"] = int(value)
         else:
-            raise ValueError(f"rehearsal_clock unknown key {key!r} (use since and now)")
-    return since, now
+            raise ValueError(f"rehearsal_clock unknown key {key!r} (use since, now, forget, fail, stac429)")
+    return out
+
+
+def parse_rehearsal_clock(text: str | None) -> tuple[int | None, str]:
+    """Split the form field into (since_days, simulate_now). Test-only keys are accepted and ignored here.
+
+    Empty means "caller default" for the window and the real clock for the time.
+    """
+    o = parse_rehearsal_options(text)
+    return o["since"], o["now"]
+
+
+def rehearsal_test_options(env=None) -> dict:
+    """Test-only options, or an empty dict outside a rehearsal (a cron or production run never gets them)."""
+    import os
+
+    env = os.environ if env is None else env
+    if env.get("MM_REHEARSAL") != "1":
+        return {}
+    o = parse_rehearsal_options(env.get("MM_REHEARSAL_OPTS", ""))
+    return {k: o[k] for k in TEST_KEYS if o[k]}
 
 
 def choose_backend(requested: str, *, rehearsal: bool, use_openeo: bool) -> tuple[str, str | None]:

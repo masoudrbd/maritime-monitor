@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 ACTIVE = {"in_progress", "queued", "waiting", "pending", "requested"}
 MAX_AGE_H = 8.0   # a run older than this is stuck, not active (jobs time out after 5.5 h)
+REHEARSAL_TITLE = "MEM v2 rehearsal"   # run-name of rehearsals (pipeline_v2.yml); they never block real runs
 
 
 def active_runs(runs: list[dict], event: str, now: datetime, exclude_id: int | None = None,
@@ -32,6 +33,8 @@ def active_runs(runs: list[dict], event: str, now: datetime, exclude_id: int | N
             continue
         if exclude_id is not None and int(r.get("databaseId", 0)) == int(exclude_id):
             continue
+        if REHEARSAL_TITLE.lower() in str(r.get("displayTitle") or "").lower():
+            continue  # preview-only rehearsal: separate group, separate deploy lock, no state push
         created = r.get("createdAt")
         if created:
             t = datetime.fromisoformat(created.replace("Z", "+00:00"))
@@ -43,7 +46,7 @@ def active_runs(runs: list[dict], event: str, now: datetime, exclude_id: int | N
 
 def list_runs(workflow: str, repo: str | None = None, limit: int = 50) -> list[dict] | None:
     cmd = ["gh", "run", "list", "--workflow", workflow, "--limit", str(limit),
-           "--json", "databaseId,event,status,createdAt"]
+           "--json", "databaseId,event,status,createdAt,displayTitle"]
     if repo:
         cmd += ["--repo", repo]
     try:

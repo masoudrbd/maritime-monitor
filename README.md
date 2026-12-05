@@ -113,6 +113,14 @@ that times out is published radar-only and picked up again by the next catch-up 
 - **A pipeline-level failure** (deploy, state push, or a manual discovery failure) posts *MEM pipeline failed* with the run link to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics), at most once per 6 h per identical failure (`state/v2/notify_log.json`). Per-pass retries do not alert.
 - **Hourly and manual runs** use different concurrency groups (in one group, a queued hourly run would replace a pending manual catch-up, because GitHub keeps one pending run per group). An hourly run does nothing while a manual run is queued or running, and a manual production run waits (up to 90 min) for a running hourly run (`runguard.py`). Uploads are serialised by a job-level group on the deploy job. Runs read the latest state files from the default branch at the start, so a run that waited in the queue never works from stale state.
 
+### Rehearsal test keys
+
+A rehearsal (rehearsal checked) never pushes state, uploads only to the preview folder, and posts TEST notices only to the
+topic in repo variable `MM_REHEARSAL_NTFY_TOPIC` (unset = no ntfy at all). Its `window` field takes `since=10;now=2026-12-02T06:00:00Z`
+plus test-only keys that are ignored outside a rehearsal: `forget=PID[,PID]` (treat those passes as missing from state so they look new),
+`fail=PID[,PID]` (force those passes to fail, to check the retry fields in the rehearsal-state artifact) and `stac429=N`
+(the first N STAC requests get a synthetic HTTP 429, to exercise the retries).
+
 ### Runner limits (design)
 
 - **Time.** One job is limited to 6 h. `limits.job_budget_minutes` (300) and the per-run pass limit (2 on hourly runs) stop new passes before the limit. A pass takes ~10–20 min: COG read ~6 min, gates ~1 min, vessels ~3–6 min, ERA5 queue 0–90 min.

@@ -1,4 +1,6 @@
 name: Maritime Environmental Monitor v2 pipeline
+# Rehearsals get their own run name so runguard.py can tell them apart in the run list.
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'MEM v2 rehearsal' || 'Maritime Environmental Monitor v2 pipeline' }}
 
 # Discover new Sentinel-1 passes (R057 ASC, R166 DES), compute sigma0 from the free CDSE COG
 # partial read (0 openEO credits), detect slicks (v2, gate C) and radar vessels (v3b CFAR), add ERA5 wind,
@@ -30,7 +32,9 @@ name: Maritime Environmental Monitor v2 pipeline
 #
 # A manual rehearsal (input rehearsal=true, the form default) runs this same path, writes DATA only
 # (pass folders + data/index.json, never the viewer) to the preview folder (config deploy.preview_remote or
-# repo variable MM_PREVIEW_REMOTE; "skip" skips the upload), sends TEST notices, and does not push state.
+# repo variable MM_PREVIEW_REMOTE; "skip" skips the upload), and does not push state. Its TEST notices go only to
+# the topic in repo variable MM_REHEARSAL_NTFY_TOPIC (unset = no ntfy). Test-only window keys (rehearsal only):
+# forget=PID[,PID] (treat as new), fail=PID[,PID] (force a pass failure), stac429=N (synthetic STAC 429s).
 # Cron runs do not set that input, so they still deploy to /maritime-monitor and commit state.
 #
 # Viewer files (index.html, js/, css/, vendor/) are uploaded only when repo variable MM_DEPLOY_VIEWER=1.
@@ -185,6 +189,9 @@ jobs:
           REHEARSAL_CLOCK: ${{ inputs.window }}
           CATCHUP_DAYS: ${{ steps.mode.outputs.catchup_days }}
           EVENT: ${{ github.event_name }}
+          # rehearsal-only test keys in the window field (forget=, fail=, stac429=); ignored unless MM_REHEARSAL=1
+          MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+          MM_REHEARSAL_OPTS: ${{ inputs.window }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           args=(discover --out "$RUNNER_TEMP/todo.json")
@@ -298,6 +305,7 @@ jobs:
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           MM_REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           REHEARSAL_CLOCK: ${{ inputs.window }}
+          MM_REHEARSAL_OPTS: ${{ inputs.window }}
           USE_OPENEO: ${{ inputs.use_openeo && '1' || '0' }}
           # catch-up: do not wait 90 min for a queued ERA5 request; a timed-out pass is published radar-only
           # and re-run by the next catch-up run
@@ -309,6 +317,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$REHEARSAL" = 1 ]; then
+            unset NTFY_TOPIC NTFY_TOKEN   # a rehearsal never posts operator notices to the real topic
             if [ "$USE_OPENEO" = 1 ]; then
               BACKEND=openeo
               export MM_ALLOW_OPENEO=1
@@ -546,8 +555,11 @@ jobs:
           BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}   # alternative provider, unused unless config alerts.email.provider=buttondown
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           TEST_EMAIL: ${{ inputs.test_email }}
+          # Rehearsal TEST notices go only to this separate topic base (repo variable). Unset = no ntfy at all.
+          MM_REHEARSAL_NTFY_TOPIC: ${{ vars.MM_REHEARSAL_NTFY_TOPIC }}
         run: |
           if [ "$REHEARSAL" = 1 ]; then
+            export NTFY_TOPIC="${MM_REHEARSAL_NTFY_TOPIC:-}"   # never the subscriber topics
             mkdir -p "$MM_WORK_DIR/rehearsal"
             python -m maritime_monitor.v2.alerts rehearse --data-dir "$MM_SITE_DIR/data" --test-email "$TEST_EMAIL" --report "$MM_WORK_DIR/rehearsal/alerts.json"
             exit 0

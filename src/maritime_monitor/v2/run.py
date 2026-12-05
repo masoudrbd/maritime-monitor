@@ -142,8 +142,23 @@ def _github_output(**kv) -> None:
             fh.write(f"{k}={v}\n")
 
 
+def _apply_test_options(st: dict) -> dict:
+    """Rehearsal-only test hooks (empty outside a rehearsal). Returns the options in force."""
+    from .rehearsal import rehearsal_test_options
+
+    opts = rehearsal_test_options()
+    for pid in opts.get("forget", []):
+        if st["passes"].pop(pid, None) is not None:
+            print(f"rehearsal: forgetting {pid} in the (unpushed) rehearsal state so it looks new", flush=True)
+    if opts.get("stac429"):
+        cdse_http.inject_failures(opts["stac429"], match="stac")
+        print(f"rehearsal: the next {opts['stac429']} STAC request(s) get a synthetic HTTP 429", flush=True)
+    return opts
+
+
 def cmd_discover(a) -> int:
     st = state.load()
+    _apply_test_options(st)
     now = _clock(a)
     try:
         found = discovery.discover(now=now, lookback_days=_lookback(a))
@@ -179,6 +194,8 @@ def cmd_process(a) -> int:
     max_n = a.max_passes or int(cfg["limits"]["max_passes_per_run"])
     budget_s = 60 * float(a.budget_minutes or cfg["limits"]["job_budget_minutes"])
     st = state.load()
+    opts = _apply_test_options(st)
+    forced_fail = set(opts.get("fail", []))
     now = _clock(a)
     if a.pass_id:
         todo = [_pass_record(p, st) for p in a.pass_id]
@@ -202,6 +219,8 @@ def cmd_process(a) -> int:
             print(f"time budget reached; leaving {d['pass_id']} for the next run")
             break
         try:
+            if d["pass_id"] in forced_fail:
+                raise RuntimeError("rehearsal: forced failure (window fail=...)")
             r = process_one(d, backend, keep_rasters=a.keep_rasters, skip_optical=a.skip_optical)
             status = "published" if r["model_src"] == "ERA5" else "era5_pending"
             rec = st["passes"].get(d["pass_id"], {})
