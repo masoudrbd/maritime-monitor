@@ -14,11 +14,19 @@ A request still queued when wait_minutes elapses uses the same radar-only fallba
 next scheduled run instead of waiting another retry_after_days.
 
 The CDS key comes from CDSAPI_KEY (GitHub secret) or ~/.cdsapirc. It is never printed.
+
+CDS queue rules (learned 5 Dec 2026): a CDS account may hold only a few queued requests (about 2-3, it drifts
+with load) and ERA5 waits in the queue for hours. A further request is admitted and then *rejected* 20-45 s
+later with "Maximum number queued requests for this dataset has been reached". That is not a bad request.
+So this module (a) reuses a queued / running / finished job of the same account for the same request instead
+of submitting a duplicate, (b) reports a full queue as REASON_QUEUE_FULL, and (c) stops submitting for the
+rest of the process once the queue is full, so one run sends one rejected request instead of one per pass.
 """
 from __future__ import annotations
 
 import datetime as dt
 import glob
+import json
 import os
 import re
 import time
@@ -42,7 +50,65 @@ VARS = ["10m_u_component_of_wind", "10m_v_component_of_wind", "instantaneous_10m
 REASON_QUEUE_TIMEOUT = "queue_timeout"
 REASON_NOT_RELEASED = "not_released"
 REASON_UNAVAILABLE = "unavailable"
+REASON_QUEUE_FULL = "queue_full"  # CDS rejected the request: this account already holds the maximum of queued requests
 _NOT_RELEASED_TEXT = re.compile(r"\b400\b|not available yet|none of the data", re.IGNORECASE)
+_QUEUE_FULL_TEXT = re.compile(r"maximum number (?:of )?queued requests|queued requests for this dataset", re.IGNORECASE)
+# Per-process memory: set once CDS says the queue is full, so the remaining passes do not submit (and get
+# rejected) again. _REQ_CACHE maps a CDS job id to its normalised request (a job's request never changes).
+_RUN: dict = {"queue_full": False}
+_REQ_CACHE: dict[str, str] = {}
+
+
+def reset_run_state() -> None:
+    """Forget the queue-full flag (start of a process run, and in tests)."""
+    _RUN["queue_full"] = False
+    _REQ_CACHE.clear()
+
+
+def _norm_request(req: dict) -> str:
+    """Canonical form of a CDS request: value lists compared as sorted strings, the area as numbers."""
+    out = {}
+    for k, v in (req or {}).items():
+        if k == "area":
+            out[k] = [float(x) for x in v]
+        elif isinstance(v, (list, tuple)):
+            out[k] = sorted(str(x) for x in v)
+        else:
+            out[k] = str(v)
+    return json.dumps(out, sort_keys=True)
+
+
+def _job_error_message(remote) -> str:
+    """The CDS reason a job failed or was rejected (empty when it cannot be read). Never contains the key."""
+    try:
+        getattr(remote, "results_ready")  # raises with the server's message when the job failed / was rejected
+    except AttributeError:
+        return ""
+    except Exception as e:  # noqa: BLE001
+        return " ".join(str(e).split())[:300]
+    return ""
+
+
+def _existing_job(client, req: dict):
+    """A job of this account for exactly this request that is finished, running or queued; else None.
+
+    Reusing it costs no queue slot. A finished job is the best match, then running, then queued.
+    Any error (old client without the job list, network) means no match: the caller submits as before.
+    """
+    try:
+        want = _norm_request(req)
+        jobs = client.get_jobs(limit=100, sortby="-created", status=["successful", "running", "accepted"]).json.get("jobs", [])
+        best = None
+        rank = {"successful": 0, "running": 1, "accepted": 2}
+        for j in jobs:
+            jid = j["jobID"]
+            if jid not in _REQ_CACHE:
+                _REQ_CACHE[jid] = _norm_request(client.get_remote(jid).request)
+            if _REQ_CACHE[jid] == want and (best is None or rank.get(j.get("status"), 9) < rank.get(best.get("status"), 9)):
+                best = j
+        return client.get_remote(best["jobID"]) if best else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # ------------------------------------------------------------------ CDS download
@@ -89,6 +155,8 @@ def _requests_for(t_mid: dt.datetime, area: list[float], history_h: int) -> list
 
 def cds_failure_reason(exc: BaseException) -> str:
     """Classify a CDS exception. HTTP 400 / not-yet-released text is not_released; anything else is unavailable."""
+    if _QUEUE_FULL_TEXT.search(str(exc)):
+        return REASON_QUEUE_FULL
     seen: set[int] = set()
     parts: list[str] = []
     cur: BaseException | None = exc
@@ -99,12 +167,43 @@ def cds_failure_reason(exc: BaseException) -> str:
         code = getattr(resp, "status_code", None)
         if code is None:
             code = getattr(cur, "status_code", None)
-        if code == 400:
+        if code == 400 and not _QUEUE_FULL_TEXT.search(str(cur)):
             return REASON_NOT_RELEASED
         cur = cur.__cause__ if cur.__cause__ is not None else cur.__context__
+    if _QUEUE_FULL_TEXT.search(" ".join(parts)):
+        return REASON_QUEUE_FULL
     if _NOT_RELEASED_TEXT.search(" ".join(parts)):
         return REASON_NOT_RELEASED
     return REASON_UNAVAILABLE
+
+
+def _wait_and_download(r, out: Path, t0: float, wait_s: float, i: int, adopted: bool = False) -> tuple[bool, str | None]:
+    """Poll one CDS job. Returns (True, None) when the file is written, (False, reason) when the pass must use the
+    fallback, and (False, None) only for an adopted finished job whose download failed (caller submits afresh)."""
+    while True:
+        st = r.status
+        if st == "successful":
+            try:
+                r.download(str(out))
+            except Exception as e:  # noqa: BLE001
+                if adopted:
+                    print(f"ERA5 request {i}: the earlier CDS result could not be downloaded ({type(e).__name__}); submitting again", flush=True)
+                    return False, None
+                raise
+            return True, None
+        if st not in ("accepted", "running"):
+            msg = _job_error_message(r)
+            if _QUEUE_FULL_TEXT.search(msg):
+                _RUN["queue_full"] = True
+                print(f"ERA5 request {i} rejected by CDS: {msg}", flush=True)
+                return False, REASON_QUEUE_FULL
+            print(f"ERA5 request {i} ended with status {st}" + (f": {msg}" if msg else "") + "; using the fallback", flush=True)
+            return False, REASON_UNAVAILABLE
+        if time.time() - t0 > wait_s:
+            print(f"ERA5 request {i} still queued after {wait_s/60:.0f} min; using the fallback "
+                  "(the CDS job stays queued and is reused by the next run)", flush=True)
+            return False, REASON_QUEUE_TIMEOUT
+        time.sleep(20)
 
 
 def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_minutes: float | None = None) -> tuple[list[Path], str | None]:
@@ -113,7 +212,8 @@ def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_m
     Returns (files, reason). reason is None when the NetCDF files were obtained. Otherwise:
       queue_timeout  still queued after wait_minutes (retry on the next scheduled run)
       not_released   HTTP 400, "not available yet", or "none of the data" (retry after retry_after_days)
-      unavailable    no key, a rejected job, or any other error (same 6-day retry)
+      queue_full     CDS rejected the request because the account already holds the maximum of queued requests
+      unavailable    no key, a failed job, or any other error (same 6-day retry)
     """
     cfg = pipeline_cfg()["era5"]
     out_dir = out_dir or _paths().era5
@@ -141,23 +241,28 @@ def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_m
                 # bounded retries so a CDS outage cannot eat the 6 h job budget
                 # (CDS has its own client; it does not use the CDSE HTTP helper)
                 c = Client(url=url, key=key, progress=False, maximum_tries=4, retry_after=30, sleep_max=30, timeout=60)
-                r = c.submit(cfg["dataset"], req)
-                while True:
-                    st = r.status
-                    if st == "successful":
-                        r.download(str(out)); break
-                    if st not in ("accepted", "running"):
-                        print(f"ERA5 request {i} ended with status {st}; using the fallback", flush=True)
-                        return [], REASON_UNAVAILABLE
-                    if time.time() - t0 > wait_s:
-                        print(f"ERA5 request {i} still queued after {wait_s/60:.0f} min; using the fallback", flush=True)
-                        return [], REASON_QUEUE_TIMEOUT
-                    time.sleep(20)
+                r = _existing_job(c, req)
+                if r is not None:
+                    print(f"ERA5 request {i}: reusing the CDS job {str(getattr(r, 'request_id', ''))[:8]} ({r.status}) "
+                          "of this account for the same request", flush=True)
+                    _ok, reason = _wait_and_download(r, out, t0, wait_s, i, adopted=True)
+                    if reason is not None:
+                        return [], reason
+                if not (out.exists() and out.stat().st_size > 0):  # nothing to reuse (or its result had expired)
+                    if _RUN["queue_full"]:
+                        print(f"ERA5 request {i}: the CDS queue was full earlier in this run; not submitting again", flush=True)
+                        return [], REASON_QUEUE_FULL
+                    r = c.submit(cfg["dataset"], req)
+                    _ok, reason = _wait_and_download(r, out, t0, wait_s, i)
+                    if reason is not None:
+                        return [], reason
             else:
                 import cdsapi
                 cdsapi.Client(url=url, key=key, quiet=True, progress=False, retry_max=4, sleep_max=30, timeout=60).retrieve(cfg["dataset"], req, str(out))
         except Exception as e:  # not yet released, quota, network ...
             reason = cds_failure_reason(e)
+            if reason == REASON_QUEUE_FULL:
+                _RUN["queue_full"] = True
             print(f"ERA5 request {i} failed ({type(e).__name__}: {str(e)[:160]}); using the fallback", flush=True)
             return [], reason
         print(f"ERA5 request {i}: {out.stat().st_size/1e6:.2f} MB in {time.time()-t0:.0f} s", flush=True)

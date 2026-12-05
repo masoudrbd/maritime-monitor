@@ -182,6 +182,9 @@ def cmd_discover(a) -> int:
     return 0
 
 
+ERA5_FIRST_WAIT_MINUTES = 1.5  # long enough to see a CDS rejection (20-45 s); a queued job is reused by the next run
+
+
 def cmd_process(a) -> int:
     cfg = pipeline_cfg()
     backend = a.backend or cfg["sigma0"]["backend"]
@@ -202,6 +205,7 @@ def cmd_process(a) -> int:
     else:
         todo = state.todo(st, discovery.discover(now=now, lookback_days=_lookback(a)), now=now, catchup=a.catchup)
     selected = [d["pass_id"] for d in todo]
+    queue = todo  # every pass that is due; max_n counts passes actually processed, not ERA5 deferrals
     todo = todo[:max_n]
     if backend == "openeo":
         from .s1_openeo import budget_check
@@ -210,10 +214,30 @@ def cmd_process(a) -> int:
     if a.catchup:
         print(f"catch-up: {len(selected)} pass(es) to do in the last {_lookback(a)} days; "
               f"this run takes up to {len(todo)}: {', '.join(d['pass_id'] for d in todo) or '-'}", flush=True)
+    from . import wind_era5
+
+    wind_era5.reset_run_state()
+    # A pass already on the site radar-only only needs its ERA5 wind. Ask CDS first (seconds); when ERA5 is
+    # not obtainable now, leave the published pass alone instead of spending ~10 min reprocessing it radar-only.
+    era5_first = bool(wind_era5._cds_credentials()) and not os.environ.get("MM_ERA5_FILES") and not a.pass_id
+    deferred: dict[str, str] = {}
     t_start = time.time()
     done = []
     failed: list[str] = []
-    for d in todo:
+    for d in queue:
+        if len(done) + len(failed) >= max_n:
+            break
+        rec0 = st["passes"].get(d["pass_id"]) or {}
+        if era5_first and rec0.get("status") == "era5_pending" and d.get("t_mid_utc"):
+            files, why = wind_era5.fetch_era5(d["pass_id"], parse_utc(d["t_mid_utc"]), wait_minutes=ERA5_FIRST_WAIT_MINUTES)
+            if not files:
+                rec = state.defer_era5(st, d["pass_id"], why or wind_era5.REASON_UNAVAILABLE, now=now)
+                deferred[d["pass_id"]] = rec["era5_reason"]
+                print(f"[{d['pass_id']}] ERA5 not available now ({rec['era5_reason']}); the radar-only pass stays as published "
+                      f"and is not reprocessed; next ERA5 try after {rec['retry_after_utc']}", flush=True)
+                if not a.no_state:
+                    state.save(st)
+                continue
         elapsed = time.time() - t_start
         if done and elapsed + 1.2 * max(x["elapsed_s"] for x in done) > budget_s:
             print(f"time budget reached; leaving {d['pass_id']} for the next run")
@@ -255,8 +279,9 @@ def cmd_process(a) -> int:
         from .catchup import write_report
 
         crep = write_report(a.catchup_report, todo=selected, done=done, failed=failed, lookback_days=_lookback(a),
-                            state=st, now=now)
-        print(f"catch-up: processed {len(done)}, failed {len(failed)}, passes left {crep['n_left']}", flush=True)
+                            state=st, now=now, deferred=deferred)
+        print(f"catch-up: processed {len(done)}, failed {len(failed)}, waiting for ERA5 {len(deferred)}, "
+              f"passes left {crep['n_left']}", flush=True)
     # Per-pass failures are recorded in the state file (backoff, then failed_skipped) and are not a pipeline
     # failure: exit 0 so the deploy of the good passes goes ahead. A crash outside the loop still exits non-zero.
     return 0

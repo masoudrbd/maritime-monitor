@@ -36,11 +36,16 @@ def parse_catchup(text: str | None) -> int | None:
 
 
 def write_report(path: str | Path, *, todo: list[str], done: list[dict], failed: list[str],
-                 lookback_days: int | None, state: dict | None = None, now: datetime | None = None) -> dict:
+                 lookback_days: int | None, state: dict | None = None, now: datetime | None = None,
+                 deferred: dict[str, str] | None = None) -> dict:
     """What this catch-up run did and how many passes the next catch-up run would still pick up.
 
     Left = selected but not reached this run, plus failed passes with attempts to spare, plus passes
     published radar-only whose ERA5 re-run is already due (CDS queue timeout on an old date).
+
+    deferred maps pass_id -> reason for passes already on the site radar-only whose ERA5 could not be
+    fetched this run (CDS queue full / queued / not available). They were not reprocessed and are still
+    "left" (they are in `selected` and not in `processed`).
     """
     from .settings import parse_utc
     now = now or datetime.now(timezone.utc)
@@ -58,6 +63,7 @@ def write_report(path: str | Path, *, todo: list[str], done: list[dict], failed:
         "processed_radar_only": radar_only,
         "failed": failed,
         "failed_gave_up": [p for p in failed if p not in retry_failed],
+        "era5_deferred": dict(deferred or {}),
         "left": not_reached + retry_failed + rerun_due,
         "n_left": len(not_reached) + len(retry_failed) + len(rerun_due),
     }
@@ -79,8 +85,18 @@ def render_summary(rep: dict) -> str:
     if rep.get("failed_gave_up"):
         lines += ["", f"Skipped after 5 failed tries (not retried automatically; retry by hand with pass_id): {', '.join(rep['failed_gave_up'])}"]
     n_left = rep.get("n_left", 0)
+    deferred = rep.get("era5_deferred") or {}
+    if deferred:
+        by: dict[str, int] = {}
+        for r in deferred.values():
+            by[r] = by.get(r, 0) + 1
+        lines += ["", f"Waiting for ERA5 (not reprocessed, still shown radar-only): {len(deferred)} ("
+                      + ", ".join(f"{k}: {v}" for k, v in sorted(by.items())) + "). "
+                      "queue_full means the Copernicus (CDS) account queue is full; queued jobs finish in hours "
+                      "and the next run reuses them."]
     lines += ["", f"**Passes left: {n_left}.** " + ("Done. No need to run the catch-up again." if n_left == 0 else
-                                                     "Run the workflow again with the same inputs.")]
+                                                     "Run the workflow again with the same inputs"
+                                                     + (" after the CDS queue has cleared (a few hours)." if deferred else "."))]
     lines.append("")
     lines.append("Catch-up passes are not announced (no push, no email).")
     return "\n".join(lines) + "\n"

@@ -68,6 +68,8 @@ def mark(state: dict, pid: str, status: str, *, now: datetime | None = None, **k
         # A not-yet-released 400 (and any other failure) waits t_mid + retry_after_days.
         if era5_reason == "queue_timeout":
             rec["retry_after_utc"] = stamp
+        elif era5_reason == "queue_full":
+            rec["retry_after_utc"] = _era5_later(stamp, now)
         else:
             days = int(pipeline_cfg()["era5"]["retry_after_days"])
             rec["retry_after_utc"] = (parse_utc(kw.get("t_mid_utc") or rec["t_mid_utc"]) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -77,6 +79,35 @@ def mark(state: dict, pid: str, status: str, *, now: datetime | None = None, **k
     if status in ("published", "era5_pending"):  # a success clears any failure bookkeeping
         for k in ("fail_count", "last_error", "next_retry_utc", "skip_notified_utc", "failed_utc"):
             rec.pop(k, None)
+    return rec
+
+
+def _era5_later(stamp: str, now: datetime | None) -> str:
+    """now + queue_full_retry_hours: CDS rejected the request because our queue is full; try again a bit later."""
+    hours = float(pipeline_cfg()["era5"].get("queue_full_retry_hours", 2))
+    return (parse_utc(stamp) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def defer_era5(state: dict, pid: str, reason: str, *, now: datetime | None = None) -> dict:
+    """ERA5 could not be fetched for a pass that is already on the site (radar-only): leave it as it is.
+
+    The pass is NOT reprocessed (that costs about 10 minutes of runner time and republishes the same
+    radar-only result). Only the reason and the next try change. queue_timeout: next run. queue_full:
+    queue_full_retry_hours later. Anything else: t_mid + retry_after_days, but never earlier than 6 hours
+    from now, so an old pass whose 6 days are long over is not asked for again every hour.
+    """
+    rec = state["passes"][pid]
+    stamp = _utc_stamp(now)
+    rec["era5_reason"] = reason
+    rec["updated_utc"] = stamp
+    if reason == "queue_timeout":
+        rec["retry_after_utc"] = stamp
+    elif reason == "queue_full":
+        rec["retry_after_utc"] = _era5_later(stamp, now)
+    else:
+        days = int(pipeline_cfg()["era5"]["retry_after_days"])
+        due = parse_utc(rec["t_mid_utc"]) + timedelta(days=days)
+        rec["retry_after_utc"] = max(due, parse_utc(stamp) + timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return rec
 
 

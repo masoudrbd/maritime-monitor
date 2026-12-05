@@ -30,6 +30,7 @@
   "history_hours": 12,
   "wait_minutes": 90,
   "retry_after_days": 6,
+  "queue_full_retry_hours": 2,
   "max_retry_days": 21
  },
  "slicks": {
