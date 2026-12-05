@@ -131,3 +131,30 @@ def test_rehearsal_runs_do_not_make_the_hourly_run_step_aside():
              "displayTitle": "Maritime Environmental Monitor v2 pipeline"}]
     assert [r["databaseId"] for r in runguard.active_runs(runs, "workflow_dispatch", now)] == [2]
     assert "run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'MEM v2 rehearsal'" in WF
+
+
+# ------------------------------------------------------------------ hourly through workflow_dispatch (external trigger)
+def test_hourly_dispatch_counts_as_scheduled_for_the_guard():
+    from datetime import datetime, timezone
+    from maritime_monitor.v2 import runguard
+
+    now = datetime(2026, 12, 5, 9, 30, tzinfo=timezone.utc)
+    hourly = {"databaseId": 7, "event": "workflow_dispatch", "status": "in_progress",
+              "createdAt": "2026-12-05T09:20:00Z", "displayTitle": "MEM v2 hourly (dispatch)"}
+    manual = {"databaseId": 8, "event": "workflow_dispatch", "status": "in_progress",
+              "createdAt": "2026-12-05T09:21:00Z", "displayTitle": "Maritime Environmental Monitor v2 pipeline"}
+    assert [r["databaseId"] for r in runguard.active_runs([hourly, manual], "workflow_dispatch", now)] == [8]  # not a manual run
+    assert [r["databaseId"] for r in runguard.active_runs([hourly, manual], "schedule", now)] == [7]          # a manual catch-up waits for it
+
+
+def test_workflow_hourly_dispatch_wiring():
+    assert "window == 'hourly'" in WF
+    assert "run-name:" in WF and "MEM v2 hourly (dispatch)" in WF
+    # same group as the cron, scheduled guard, skip-on-discovery-error, 2 passes, no catch-up parsing
+    assert "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.window == 'hourly')) && 'maritime-monitor-v2-scheduled'" in WF
+    check = _job("check")
+    assert 'if [ "$HOURLY" = 1 ]; then\n            python -m maritime_monitor.v2.runguard scheduled-check' in check
+    assert 'if [ "$HOURLY" = 1 ]; then args+=(--on-error skip); fi' in check
+    assert '[ "$HOURLY" != 1 ]; then\n            days=$(' in check
+    assert "inputs.window == 'hourly'" in _job("discovery-notice")
+    assert "&& '2' || inputs.max_passes || '2'" in _job("process")

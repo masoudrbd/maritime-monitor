@@ -281,7 +281,7 @@ def test_merge_keeps_the_earliest_discovery_outage_start():
 def test_scheduled_discover_uses_on_error_skip_and_manual_does_not():
     assert "--on-error skip" in WF
     # only when the event is schedule, not for catch-up / manual
-    assert 'if [ "$EVENT" = schedule ]; then args+=(--on-error skip); fi' in WF
+    assert 'if [ "$HOURLY" = 1 ]; then args+=(--on-error skip); fi' in WF  # cron and hourly-by-dispatch only
     assert "discovery-outage --action" in WF
     assert "needs.check.outputs.discovery_skipped" in WF
     # check job stays read-only (the notice job commits the log)

@@ -7,6 +7,9 @@ run per group). Instead of the group, these guards keep them apart:
   scheduled-check  an hourly run exits as a no-op while a manual run is queued or running
   manual-wait      a manual production run waits (up to --timeout-min) for a running scheduled run
 
+A run started by workflow_dispatch with window=hourly (an external trigger) is an hourly run: its run
+name is "MEM v2 hourly (dispatch)" and it counts as scheduled here, not as manual.
+
 Both read the run list with `gh run list` (needs GH_TOKEN and actions: read). If the list cannot be
 read, the guard lets the run go ahead: the pipeline must never freeze because of a guard.
 """
@@ -22,14 +25,22 @@ from datetime import datetime, timedelta, timezone
 
 ACTIVE = {"in_progress", "queued", "waiting", "pending", "requested"}
 MAX_AGE_H = 8.0   # a run older than this is stuck, not active (jobs time out after 5.5 h)
+HOURLY_TITLE = "MEM v2 hourly (dispatch)"   # hourly run started through workflow_dispatch window=hourly
 REHEARSAL_TITLE = "MEM v2 rehearsal"   # run-name of rehearsals (pipeline_v2.yml); they never block real runs
+
+
+def effective_event(r: dict) -> str | None:
+    """'schedule' for the cron and for an hourly run started by dispatch; the raw event otherwise."""
+    if HOURLY_TITLE.lower() in str(r.get("displayTitle") or "").lower():
+        return "schedule"
+    return r.get("event")
 
 
 def active_runs(runs: list[dict], event: str, now: datetime, exclude_id: int | None = None,
                 statuses=ACTIVE, max_age_h: float = MAX_AGE_H) -> list[dict]:
     out = []
     for r in runs:
-        if r.get("event") != event or r.get("status") not in statuses:
+        if effective_event(r) != event or r.get("status") not in statuses:
             continue
         if exclude_id is not None and int(r.get("databaseId", 0)) == int(exclude_id):
             continue

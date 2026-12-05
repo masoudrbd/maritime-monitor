@@ -113,6 +113,14 @@ that times out is published radar-only and picked up again by the next catch-up 
 - **A pipeline-level failure** (deploy, state push, or a manual discovery failure) posts *MEM pipeline failed* with the run link to the `NTFY_TOPIC` topic itself (not the `-all/-medium/-large` alert topics), at most once per 6 h per identical failure (`state/v2/notify_log.json`). Per-pass retries do not alert.
 - **Hourly and manual runs** use different concurrency groups (in one group, a queued hourly run would replace a pending manual catch-up, because GitHub keeps one pending run per group). An hourly run does nothing while a manual run is queued or running, and a manual production run waits (up to 90 min) for a running hourly run (`runguard.py`). Uploads are serialised by a job-level group on the deploy job. Runs read the latest state files from the default branch at the start, so a run that waited in the queue never works from stale state.
 
+### Backup trigger for the hourly run
+
+GitHub's cron timer is best-effort and can skip slots. Any outside timer can start the same hourly path with
+`gh workflow run pipeline_v2.yml -f rehearsal=false -f window=hourly` (REST: `POST /repos/{owner}/{repo}/actions/workflows/pipeline_v2.yml/dispatches`
+with `{"ref":"main","inputs":{"rehearsal":"false","window":"hourly"}}`; a token with *Actions: write* on this repository is enough).
+`window=hourly` makes the run behave like the cron: same concurrency group, steps aside for a manual run, 2 passes, a discovery
+outage is a quiet "skipped, will retry next hour", and a duplicate run is harmless (nothing is due, so it ends in about a minute).
+
 ### Rehearsal test keys
 
 A rehearsal (rehearsal checked) never pushes state, uploads only to the preview folder, and posts TEST notices only to the
