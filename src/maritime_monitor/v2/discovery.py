@@ -7,12 +7,11 @@ No login is needed for the catalogue search.
 from __future__ import annotations
 
 import re
-import time
 from datetime import datetime, timedelta, timezone
 
-import requests
 from shapely.geometry import box, shape
 
+from . import http as cdse_http
 from .settings import ROME, pipeline_cfg, study_area
 
 _SLICE_T = re.compile(r"_(\d{8}T\d{6})_(\d{8}T\d{6})_")
@@ -38,40 +37,32 @@ def pass_times(product_ids: list[str]) -> dict:
     return {"t_start_utc": t0.strftime(f), "t_end_utc": t1.strftime(f), "t_mid_utc": tm.strftime(f)}
 
 
-def _post(url: str, payload: dict) -> dict:
-    for attempt in range(6):
-        r = requests.post(url, json=payload, timeout=60)
-        if r.status_code in (429, 500, 502, 503, 504) and attempt < 5:
-            time.sleep(float(r.headers.get("Retry-After") or 2.0 * (attempt + 1)))
-            continue
-        r.raise_for_status()
-        return r.json()
-    raise RuntimeError("STAC search failed")
-
-
-def search(start: datetime, end: datetime) -> list[dict]:
+def search(start: datetime, end: datetime, *, budget: cdse_http.WaitBudget | None = None) -> list[dict]:
+    """One bbox + date-range STAC search (not one request per day), then follow pages politely."""
     cfg = pipeline_cfg()["discovery"]
     sa = study_area()
     payload = {
         "collections": [cfg["collection"]],
         "bbox": list(sa["processing_bbox"]),
         "datetime": f"{start.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}/{end.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
-        "limit": 100,
+        "limit": int(cfg.get("stac_limit") or 200),
     }
     feats: list[dict] = []
     url = cfg["stac_url"]
-    data = _post(url, payload)
+    budget = budget or cdse_http.WaitBudget(cdse_http.DISCOVERY_MAX_WAIT)
+    data = cdse_http.request_json("POST", url, json=payload, timeout=60, budget=budget)
     while True:
         feats.extend(data.get("features") or [])
         nxt = next((l for l in data.get("links", []) if l.get("rel") == "next"), None)
         if not nxt or len(feats) > 2000:
             break
+        # A short pause between pages; it counts toward the same 10-minute budget.
+        budget.take(cdse_http.PAGE_PAUSE)
         if nxt.get("method", "GET").upper() == "POST":
-            data = _post(nxt["href"], nxt.get("body") or payload)
+            data = cdse_http.request_json("POST", nxt["href"], json=nxt.get("body") or payload,
+                                         timeout=60, budget=budget)
         else:
-            r = requests.get(nxt["href"], timeout=60)
-            r.raise_for_status()
-            data = r.json()
+            data = cdse_http.request_json("GET", nxt["href"], timeout=60, budget=budget)
     return feats
 
 

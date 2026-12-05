@@ -20,6 +20,10 @@ from .settings import STATE_DIR, parse_utc, utc_now_iso
 NOTIFY_LOG = STATE_DIR / "notify_log.json"
 DEDUPE_HOURS = 6.0
 FAIL_TITLE = "MEM pipeline failed"
+DISCOVERY_SIG = "discovery"
+# If two recorded discovery failures are farther apart than this, they are a new outage
+# (recovery, or several missed hourly slots), not "in a row".
+DISCOVERY_GAP_HOURS = 3.5
 
 
 def publish(title: str, message: str, *, click: str | None = None, priority: int = 4,
@@ -123,6 +127,67 @@ def run_failure_alert(needs: dict, run_url: str, event: str, log_path: Path = NO
     return {"signature": sig, "sent": True, "reason": "sent", "changed": True}
 
 
+
+def record_discovery_failure(log_path: Path = NOTIFY_LOG, *, now: datetime | None = None,
+                             run_url: str = "", event: str = "schedule", env=None, http=None,
+                             window_h: float = DEDUPE_HOURS, gap_h: float = DISCOVERY_GAP_HOURS) -> dict:
+    """Record a scheduled discovery failure. Alert only after `window_h` hours in a row.
+
+    The log is always updated (so the next hour can see the start time). An ntfy message is
+    sent at most once per window per this signature, and only once the outage has lasted
+    `window_h` hours. A failed send is not recorded as an alert, so the next hour tries again.
+    """
+    now = now or datetime.now(timezone.utc)
+    iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    log = load_log(log_path)
+    outage = dict(log.get("discovery_outage") or {})
+    last = parse_utc(outage["last_utc"]) if outage.get("last_utc") else None
+    if not outage.get("started_utc") or last is None or now - last >= timedelta(hours=gap_h):
+        outage = {"started_utc": iso, "last_utc": iso, "fail_count": 1}
+    else:
+        outage["last_utc"] = iso
+        outage["fail_count"] = int(outage.get("fail_count") or 0) + 1
+    log["discovery_outage"] = outage
+    started = parse_utc(outage["started_utc"])
+    elapsed = now - started
+    sent = False
+    reason = "waiting"
+    if elapsed >= timedelta(hours=window_h):
+        if not should_alert(log, DISCOVERY_SIG, now, window_h):
+            reason = "deduped"
+        else:
+            msg = (f"Scheduled discovery has failed for {elapsed.total_seconds()/3600:.1f} h in a row "
+                   f"({outage['fail_count']} tries). The pipeline will keep retrying each hour. Run: {run_url}")
+            ok = publish(FAIL_TITLE, msg, click=run_url or None, env=env, http=http)
+            if not ok:
+                # Persist the outage so the clock keeps running, but do not stamp the alert time.
+                log["updated_utc"] = utc_now_iso()
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(json.dumps(log, indent=1) + "\n")
+                return {"signature": DISCOVERY_SIG, "sent": False, "reason": "send_failed", "changed": True,
+                        "fail_count": outage["fail_count"]}
+            record_alert(log, DISCOVERY_SIG, now)
+            sent = True
+            reason = "sent"
+    log["updated_utc"] = utc_now_iso()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(json.dumps(log, indent=1) + "\n")
+    return {"signature": DISCOVERY_SIG, "sent": sent, "reason": reason, "changed": True,
+            "fail_count": outage["fail_count"]}
+
+
+def clear_discovery_outage(log_path: Path = NOTIFY_LOG, *, now: datetime | None = None) -> dict:
+    """Drop a recorded discovery outage after a successful search. Does not send a notice."""
+    log = load_log(log_path)
+    if not log.get("discovery_outage"):
+        return {"changed": False, "reason": "none"}
+    log.pop("discovery_outage", None)
+    log["updated_utc"] = utc_now_iso()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(json.dumps(log, indent=1) + "\n")
+    return {"changed": True, "reason": "cleared"}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="maritime_monitor.v2.notices")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -132,12 +197,25 @@ def main(argv=None) -> int:
     p.add_argument("--event", default="scheduled")
     p.add_argument("--log", default=str(NOTIFY_LOG))
     p.add_argument("--window-hours", type=float, default=DEDUPE_HOURS)
+    p = sub.add_parser("discovery-outage", help="record or clear a scheduled discovery outage; maybe alert")
+    p.add_argument("--action", choices=["record", "clear"], required=True)
+    p.add_argument("--run-url", default="")
+    p.add_argument("--event", default="schedule")
+    p.add_argument("--log", default=str(NOTIFY_LOG))
+    p.add_argument("--window-hours", type=float, default=DEDUPE_HOURS)
     a = ap.parse_args(argv)
-    try:
-        needs = json.loads(a.needs_json or "{}")
-    except json.JSONDecodeError:
-        needs = {}
-    res = run_failure_alert(needs, a.run_url, a.event, Path(a.log), window_h=a.window_hours)
+    if a.cmd == "discovery-outage":
+        if a.action == "clear":
+            res = clear_discovery_outage(Path(a.log))
+        else:
+            res = record_discovery_failure(Path(a.log), run_url=a.run_url, event=a.event,
+                                           window_h=a.window_hours)
+    else:
+        try:
+            needs = json.loads(a.needs_json or "{}")
+        except json.JSONDecodeError:
+            needs = {}
+        res = run_failure_alert(needs, a.run_url, a.event, Path(a.log), window_h=a.window_hours)
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a") as fh:

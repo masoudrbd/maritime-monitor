@@ -301,11 +301,21 @@ def merge_alert_logs(ours: dict, theirs: dict) -> dict:
 
 
 def merge_notify_logs(ours: dict, theirs: dict) -> dict:
-    """Union of the failure-alert logs: per signature keep the latest send time."""
+    """Union of the failure-alert logs: per signature keep the latest send time.
+
+    An in-progress discovery outage is kept (earliest start, latest last_utc, max fail_count)
+    so a concurrent commit cannot drop the 6-hour clock.
+    """
     out = {"version": 1, "failure_alerts": {}}
     for sig in set(ours.get("failure_alerts") or {}) | set(theirs.get("failure_alerts") or {}):
         vals = [x["failure_alerts"][sig] for x in (ours, theirs) if sig in (x.get("failure_alerts") or {})]
         out["failure_alerts"][sig] = max(vals)
+    outs = [x.get("discovery_outage") for x in (ours, theirs) if x.get("discovery_outage")]
+    if outs:
+        started = min(o["started_utc"] for o in outs if o.get("started_utc"))
+        last = max(o["last_utc"] for o in outs if o.get("last_utc"))
+        count = max(int(o.get("fail_count") or 0) for o in outs)
+        out["discovery_outage"] = {"started_utc": started, "last_utc": last, "fail_count": count}
     return out
 
 
