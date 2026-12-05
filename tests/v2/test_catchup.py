@@ -169,7 +169,8 @@ def test_state_is_committed_after_a_successful_live_upload():
     process, deploy = _job("process"), _job("deploy")
     assert "DEFER" in process and "contents: write" in deploy
     assert deploy.index("Deploy over SFTP") < deploy.index("Commit pass state (after the live upload)")
-    assert WF.count("could not push state/v2/passes.json") == 2
+    assert WF.count("maritime_monitor.v2.state commit-push --kind passes") == 2
+    assert "git pull --rebase" not in process and "git pull --rebase" not in deploy
 
 
 def test_failure_notice_goes_to_ntfy_for_production_runs_only():

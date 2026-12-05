@@ -22,6 +22,8 @@ name: Maritime Environmental Monitor v2 pipeline
 # the last <days> days (plus radar-only passes whose ERA5 re-run is due, any age), up to max_passes per run,
 # merges them into the live index, commits state after the upload, and sends no alerts for them.
 # Re-run with the same inputs until the job summary says "Passes left: 0".
+# A state commit that races another run merges the two passes.json files (union of pass ids;
+# published / ERA5 wins over radar-only / pending) instead of failing on a rebase conflict.
 #
 # Any failed job of a scheduled or manual production run sends one ntfy notice "MEM pipeline failed"
 # (with the run link) to the NTFY_TOPIC secret topic itself (not the -all/-medium/-large alert topics).
@@ -31,6 +33,7 @@ on:
     - cron: "30 4 * * *"    # after the R166 DES pass (~02:14 UTC; data appears 1-3 h later)
     - cron: "30 16 * * *"   # after the R057 ASC pass (~14:15 UTC)
     - cron: "15 10 * * *"   # daily catch-up: late products and ERA5 re-runs of radar-only passes
+    - cron: "45 7 * * *"    # safety net if an earlier scheduled run is delayed or dropped (~1 min when idle)
   workflow_dispatch:
     inputs:
       pass_id:
@@ -280,18 +283,10 @@ jobs:
         run: |
           if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push state)"; exit 0; fi
           if [ "$DEFER" = 1 ]; then echo "state is committed by the deploy job after a successful upload"; exit 0; fi
-          if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/passes.json
-          git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind passes --path state/v2/passes.json \
+            --message "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
 
       - name: Fail when no pass could be processed
         if: steps.run.outputs.rc != '0' && steps.run.outputs.has_passes != 'true'
@@ -370,18 +365,10 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || (inputs.rehearsal != true && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run)
         run: |
           cp "$RUNNER_TEMP/pass-state/passes.json" state/v2/passes.json
-          if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/passes.json
-          git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind passes --path state/v2/passes.json \
+            --message "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
       - name: Upload rehearsal deploy report
         if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
         uses: actions/upload-artifact@v4
@@ -464,20 +451,10 @@ jobs:
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
         run: |
           if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push the alert log)"; exit 0; fi
-          if git diff --quiet -- state/v2/alerts_sent.json && [ -z "$(git ls-files --others --exclude-standard state/v2/alerts_sent.json)" ]; then
-            echo "alert log unchanged"; exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/alerts_sent.json
-          git commit -m "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/alerts_sent.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind alerts --path state/v2/alerts_sent.json \
+            --message "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
 
   notify-failure:
     # One ntfy notice when any job of a scheduled or manual production run failed (not for rehearsals).

@@ -558,12 +558,17 @@ def test_md_to_html_subset_and_escape():
 
 
 def test_seeded_baseline_passes_are_not_a_backlog():
-    """Every pass already in the state log is baseline, so enabling alerts sends nothing for them."""
+    """Seeded alert-log entries are baseline, so enabling alerts sends nothing for them.
+
+    Catch-up may add passes to state/v2/passes.json without writing the alert log (it never
+    alerts). Those extra passes are not a backlog: alerts only announce passes that are new
+    in the published index.
+    """
     from maritime_monitor.v2.settings import STATE_DIR
 
     log = alerts.load_log()
     state = json.loads((STATE_DIR / "passes.json").read_text())
-    assert set(log["passes"]) == set(state["passes"])
+    assert set(log["passes"]) <= set(state["passes"])
     assert log["passes"] and all(r.get("skipped") == "baseline" for r in log["passes"].values())
     http = FakeHttp()
     published = index(*({"pass_id": pid, "date_utc": rec.get("date_utc") or rec.get("t_mid_utc") or "2026-06-01T00:00:00Z",
