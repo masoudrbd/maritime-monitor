@@ -72,12 +72,18 @@ def test_other_pending_pass_keeps_its_own_retry_date():
     assert _ids(st, [], afternoon) == [PID, nov30]
 
 
-def test_published_and_failed_passes_are_not_added_from_state():
+def test_published_and_waiting_failed_passes_are_not_added_from_state():
+    now = LOOKBACK_END + timedelta(days=1)
     st = _st(**{
         PID: {"status": "published", "t_mid_utc": T_MID_S, "model_src": "ERA5", "attempts": 1},
-        "20261120_S1C_R166_DES": {"status": "failed", "t_mid_utc": "2026-11-20T02:14:44", "attempts": 1},
+        # failed, but its backoff has not run out yet
+        "20261120_S1C_R166_DES": {"status": "failed", "t_mid_utc": "2026-11-20T02:14:44", "attempts": 1,
+                                  "fail_count": 1, "next_retry_utc": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")},
+        # gave up: never added again
+        "20261118_S1D_R057_ASC": {"status": "failed_skipped", "t_mid_utc": "2026-11-18T14:16:15", "attempts": 5,
+                                  "fail_count": 5},
     })
-    assert _ids(st, [], LOOKBACK_END + timedelta(days=1)) == []
+    assert _ids(st, [], now) == []
 
 
 def test_catalogue_hit_is_not_duplicated_and_keeps_its_slices():

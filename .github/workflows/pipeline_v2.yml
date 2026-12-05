@@ -6,9 +6,22 @@ name: Maritime Environmental Monitor v2 pipeline
 #
 # Scheduled runs deploy DATA ONLY to production (/maritime-monitor): new pass folders, then data/index.json
 # (merged; refused if the pass count would drop). The viewer files are never touched by this workflow.
-# A cheap "check" job runs discovery first, so a run with nothing to do ends in about a minute.
-# Passes published with the radar-only wind gate (ERA5 not yet released) are re-processed automatically
-# once ERA5 is due (config/v2/pipeline.json era5.retry_after_days); the daily catch-up run picks them up.
+# A cheap "check" job runs discovery first, so a run with nothing to do ends in about a minute and
+# changes nothing (no commit, no upload).
+#
+# Schedule: ONE hourly run (minute 17, off-peak). GitHub may drop or delay a slot; the next hour covers it,
+# because every run looks 10 days back and keeps a retry queue in state/v2/passes.json. A run processes
+# only when (a) a pass in the lookback is not done yet, (b) a failed pass is past its next_retry_utc, or
+# (c) an ERA5 redo of a radar-only pass is due (config/v2/pipeline.json era5.retry_after_days).
+#
+# A pass that fails is retried after 2 h, 4 h, 8 h, 8 h; after 5 failed tries it becomes failed_skipped,
+# one ntfy notice goes to NTFY_TOPIC, and the pipeline carries on without it. One failing pass never stops
+# the other passes or the deploy of the good ones. A pipeline-level failure sends "MEM pipeline failed"
+# at most once per 6 h per identical failure (state/v2/notify_log.json).
+#
+# Scheduled and manual runs use different concurrency groups (so a queued hourly run cannot replace a
+# pending manual catch-up). Guards keep them apart: an hourly run does nothing while a manual run is
+# queued or running; a manual production run waits for a running scheduled run (maritime_monitor.v2.runguard).
 #
 # A manual rehearsal (input rehearsal=true, the form default) runs this same path, writes DATA only
 # (pass folders + data/index.json, never the viewer) to the preview folder (config deploy.preview_remote or
@@ -22,15 +35,15 @@ name: Maritime Environmental Monitor v2 pipeline
 # the last <days> days (plus radar-only passes whose ERA5 re-run is due, any age), up to max_passes per run,
 # merges them into the live index, commits state after the upload, and sends no alerts for them.
 # Re-run with the same inputs until the job summary says "Passes left: 0".
+# A state commit that races another run merges the two passes.json files (union of pass ids;
+# published / ERA5 wins over radar-only / pending) instead of failing on a rebase conflict.
 #
 # Any failed job of a scheduled or manual production run sends one ntfy notice "MEM pipeline failed"
 # (with the run link) to the NTFY_TOPIC secret topic itself (not the -all/-medium/-large alert topics).
 
 on:
   schedule:
-    - cron: "30 4 * * *"    # after the R166 DES pass (~02:14 UTC; data appears 1-3 h later)
-    - cron: "30 16 * * *"   # after the R057 ASC pass (~14:15 UTC)
-    - cron: "15 10 * * *"   # daily catch-up: late products and ERA5 re-runs of radar-only passes
+    - cron: "17 * * * *"    # hourly, off-peak minute; a no-op (about a minute) when nothing is due
   workflow_dispatch:
     inputs:
       pass_id:
@@ -80,8 +93,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A rehearsal must not queue behind, block, or cancel a scheduled run.
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'maritime-monitor-v2-rehearsal' || 'maritime-monitor-v2' }}
+  # Three groups, none cancels a running job. Rehearsals never block real runs. Hourly runs have their own
+  # group so a queued hourly run cannot replace a pending manual catch-up (GitHub keeps one pending run
+  # per group); runguard.py keeps scheduled and manual production runs from overlapping.
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && 'maritime-monitor-v2-rehearsal' || (github.event_name == 'schedule' && 'maritime-monitor-v2-scheduled' || 'maritime-monitor-v2') }}
   cancel-in-progress: false
 
 env:
@@ -94,17 +109,43 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read   # runguard: list manual / scheduled runs
     outputs:
-      n_todo: ${{ steps.d.outputs.n_todo }}
+      n_todo: ${{ steps.d.outputs.n_todo || '0' }}
       catchup_days: ${{ steps.mode.outputs.catchup_days }}
     steps:
       - uses: actions/checkout@v4
+      - name: Use the latest state from the default branch
+        # A run queued behind another one is checked out at the commit it was triggered on, which lacks the
+        # state the earlier run committed since. Re-read the state files so nothing is processed twice.
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- state/v2/passes.json state/v2/alerts_sent.json
+          git reset -q
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q requests shapely
+      - name: Guard against overlapping runs
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            python -m maritime_monitor.v2.runguard scheduled-check
+          elif [ "$REHEARSAL" != 1 ]; then
+            python -m maritime_monitor.v2.runguard manual-wait --timeout-min 90
+          fi
+      - if: steps.guard.outputs.skip != '1'
+        run: pip install -q requests shapely
       - name: Run mode (catch-up?)
+        if: steps.guard.outputs.skip != '1'
         id: mode
         env:
           IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
@@ -127,6 +168,7 @@ jobs:
           fi
           echo "catchup_days=$days" >> "$GITHUB_OUTPUT"
       - name: Discover passes to process
+        if: steps.guard.outputs.skip != '1'
         id: d
         env:
           PASS_ID: ${{ inputs.pass_id }}
@@ -160,6 +202,15 @@ jobs:
       CATCHUP_DAYS: ${{ needs.check.outputs.catchup_days }}
     steps:
       - uses: actions/checkout@v4
+      - name: Use the latest state from the default branch
+        # A run queued behind another one is checked out at the commit it was triggered on, which lacks the
+        # state the earlier run committed since. Re-read the state files so nothing is processed twice.
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- state/v2/passes.json state/v2/alerts_sent.json
+          git reset -q
 
       - name: Free runner disk (sigma0 cube ~1.6 GB + scratch per pass)
         run: |
@@ -197,6 +248,10 @@ jobs:
           # catch-up: do not wait 90 min for a queued ERA5 request; a timed-out pass is published radar-only
           # and re-run by the next catch-up run
           MM_ERA5_WAIT_MINUTES: ${{ needs.check.outputs.catchup_days != '' && '30' || '' }}
+          # one notice when a pass is skipped after 5 failed tries (see state.py MAX_FAILURES)
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
         run: |
           set -o pipefail
           if [ "$REHEARSAL" = 1 ]; then
@@ -280,18 +335,10 @@ jobs:
         run: |
           if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push state)"; exit 0; fi
           if [ "$DEFER" = 1 ]; then echo "state is committed by the deploy job after a successful upload"; exit 0; fi
-          if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/passes.json
-          git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind passes --path state/v2/passes.json \
+            --message "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
 
       - name: Fail when no pass could be processed
         if: steps.run.outputs.rc != '0' && steps.run.outputs.has_passes != 'true'
@@ -306,6 +353,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write   # commit state/v2/passes.json after a successful production upload
+    concurrency:
+      # one upload at a time across scheduled and manual runs (the index merge reads the live index at upload time)
+      group: ${{ (github.event_name == 'workflow_dispatch' && inputs.rehearsal) && 'maritime-monitor-v2-deploy-rehearsal' || 'maritime-monitor-v2-deploy' }}
+      cancel-in-progress: false
     environment: ${{ ((github.event_name == 'workflow_dispatch' && inputs.rehearsal) || (inputs.deploy_target || 'production') == 'production') && 'production' || 'test' }}
     steps:
       - uses: actions/checkout@v4
@@ -370,18 +421,10 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || (inputs.rehearsal != true && (inputs.deploy_target || 'production') == 'production' && !inputs.dry_run)
         run: |
           cp "$RUNNER_TEMP/pass-state/passes.json" state/v2/passes.json
-          if git diff --quiet -- state/v2/passes.json; then echo "state unchanged"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/passes.json
-          git commit -m "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/passes.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind passes --path state/v2/passes.json \
+            --message "state: v2 passes $(date -u +%Y-%m-%dT%H:%MZ)"
       - name: Upload rehearsal deploy report
         if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
         uses: actions/upload-artifact@v4
@@ -413,6 +456,15 @@ jobs:
       contents: write   # commit state/v2/alerts_sent.json
     steps:
       - uses: actions/checkout@v4
+      - name: Use the latest state from the default branch
+        # A run queued behind another one is checked out at the commit it was triggered on, which lacks the
+        # state the earlier run committed since. Re-read the state files so nothing is processed twice.
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- state/v2/passes.json state/v2/alerts_sent.json
+          git reset -q
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -464,47 +516,44 @@ jobs:
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
         run: |
           if [ "$REHEARSAL" = 1 ]; then echo "SKIPPED commit (rehearsal does not push the alert log)"; exit 0; fi
-          if git diff --quiet -- state/v2/alerts_sent.json && [ -z "$(git ls-files --others --exclude-standard state/v2/alerts_sent.json)" ]; then
-            echo "alert log unchanged"; exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/v2/alerts_sent.json
-          git commit -m "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
-          pushed=0
-          for _ in 1 2 3; do
-            if git pull --rebase -q && git push -q; then pushed=1; break; fi
-            git rebase --abort 2>/dev/null || true
-            sleep 5
-          done
-          if [ "$pushed" != 1 ]; then echo "::error::could not push state/v2/alerts_sent.json after 3 attempts"; exit 1; fi
+          python -m maritime_monitor.v2.state commit-push --kind alerts --path state/v2/alerts_sent.json \
+            --message "state: alert log $(date -u +%Y-%m-%dT%H:%MZ)"
 
   notify-failure:
-    # One ntfy notice when any job of a scheduled or manual production run failed (not for rehearsals).
+    # Pipeline-level failures only (a pass that fails is retried and recorded in state, not alerted here).
+    # At most one identical alert per 6 h, tracked in state/v2/notify_log.json, so hourly runs cannot spam.
     # Goes to the NTFY_TOPIC secret topic itself; subscribe to that topic name in the ntfy app to get it.
     needs: [check, process, deploy, alerts]
     if: failure() && !(github.event_name == 'workflow_dispatch' && inputs.rehearsal)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write   # commit state/v2/notify_log.json
     steps:
-      - name: Send "MEM pipeline failed"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Send "MEM pipeline failed" (deduped)
+        id: alert
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
+        run: python -m maritime_monitor.v2.notices failure-alert --run-url "$RUN_URL" --event "$EVENT"
+      - name: Commit the alert log
+        if: steps.alert.outputs.changed == '1'
         run: |
-          if [ -z "$NTFY_TOPIC" ]; then echo "::warning::NTFY_TOPIC secret is not set; no failure notice sent"; exit 0; fi
-          server="${NTFY_SERVER:-https://ntfy.sh}"
-          auth=()
-          if [ -n "$NTFY_TOKEN" ]; then auth=(-H "Authorization: Bearer $NTFY_TOKEN"); fi
-          curl -fsS -o /dev/null --retry 3 --max-time 30 \
-            -H "Title: MEM pipeline failed" -H "Priority: high" -H "Tags: warning" -H "Click: $RUN_URL" \
-            "${auth[@]}" \
-            -d "A $EVENT run of the Maritime Environmental Monitor pipeline failed. Run: $RUN_URL" \
-            "${server%/}/$NTFY_TOPIC"
-          echo "failure notice sent"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -m maritime_monitor.v2.state commit-push --kind notify --path state/v2/notify_log.json \
+            --message "state: failure alert log $(date -u +%Y-%m-%dT%H:%MZ)"
 
   summary:
     needs: [check, process, deploy, alerts]

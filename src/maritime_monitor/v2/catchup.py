@@ -43,13 +43,11 @@ def write_report(path: str | Path, *, todo: list[str], done: list[dict], failed:
     published radar-only whose ERA5 re-run is already due (CDS queue timeout on an old date).
     """
     from .settings import parse_utc
-    from .state import MAX_ATTEMPTS
-
     now = now or datetime.now(timezone.utc)
     passes = (state or {}).get("passes") or {}
     done_ids = [d["pass_id"] for d in done]
     not_reached = [p for p in todo if p not in done_ids and p not in failed]
-    retry_failed = [p for p in failed if passes.get(p, {}).get("attempts", 0) < MAX_ATTEMPTS]
+    retry_failed = [p for p in failed if passes.get(p, {}).get("status") != "failed_skipped"]
     radar_only = [d["pass_id"] for d in done if d.get("model_src") != "ERA5"]
     rerun_due = [p for p in radar_only
                  if passes.get(p, {}).get("retry_after_utc") and parse_utc(passes[p]["retry_after_utc"]) <= now]
@@ -77,9 +75,9 @@ def render_summary(rep: dict) -> str:
         tag = " (radar-only wind; ERA5 re-run queued)" if pid in rep.get("processed_radar_only", []) else ""
         lines.append(f"- {pid}{tag}")
     if rep.get("failed"):
-        lines += ["", f"Failed this run (retried on the next run, up to 3 attempts): {', '.join(rep['failed'])}"]
+        lines += ["", f"Failed this run (retried automatically after a backoff of 2-8 h, up to 5 tries): {', '.join(rep['failed'])}"]
     if rep.get("failed_gave_up"):
-        lines += ["", f"Gave up after 3 attempts (not retried automatically): {', '.join(rep['failed_gave_up'])}"]
+        lines += ["", f"Skipped after 5 failed tries (not retried automatically; retry by hand with pass_id): {', '.join(rep['failed_gave_up'])}"]
     n_left = rep.get("n_left", 0)
     lines += ["", f"**Passes left: {n_left}.** " + ("Done. No need to run the catch-up again." if n_left == 0 else
                                                      "Run the workflow again with the same inputs.")]
