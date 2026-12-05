@@ -46,6 +46,7 @@ from shapely.ops import unary_union
 
 warnings.filterwarnings("ignore", category=NotGeoreferencedWarning)
 
+from . import http as cdse_http
 from .settings import REPO, mask_path, paths as _paths, study_area
 
 load_dotenv(REPO / ".env")  # local runs only; .env is git-ignored. Actions use encrypted secrets.
@@ -82,12 +83,13 @@ class TokenManager:
             now = time.time()
             if not force and self._token and now < self._exp - 60:
                 return self._token
-            r = requests.post(
+            r = cdse_http.request(
+                "POST",
                 TOKEN_URL,
                 data={"client_id": "cdse-public", "username": self.user, "password": self.pw, "grant_type": "password"},
                 timeout=30,
+                max_wait=120,
             )
-            r.raise_for_status()
             d = r.json()
             self._token = d["access_token"]
             self._exp = now + float(d.get("expires_in", 600))
@@ -176,34 +178,21 @@ class RangeCountingProxy:
 
     def _upstream_get(self, key: str, url: str, rng: str | None) -> requests.Response:
         sess = self._session()
-        last_err = None
-        for attempt in range(5):
+
+        def _headers(attempt: int) -> dict:
             headers = {"Authorization": f"Bearer {self.tok_mgr.get(force=(attempt > 0))}"}
             if rng:
                 headers["Range"] = rng
-            r = sess.get(url, headers=headers, timeout=90)
-            if r.status_code == 401 and attempt < 4:
-                r.close()
-                continue
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < 4:
-                wait = float(r.headers.get("Retry-After") or (2 ** attempt))
-                r.close()
-                time.sleep(wait)
-                continue
-            try:
-                r.raise_for_status()
-            except Exception as e:
-                last_err = e
-                r.close()
-                if attempt < 4:
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                raise
-            with self.lock:
-                self.bytes_by_key[key] = self.bytes_by_key.get(key, 0) + len(r.content)
-                self.reqs_by_key[key] = self.reqs_by_key.get(key, 0) + 1
-            return r
-        raise RuntimeError(f"Upstream range GET failed: {last_err}")
+            return headers
+
+        r = cdse_http.request(
+            "GET", url, session=sess, headers_fn=_headers, timeout=90,
+            retry_on_401=True, max_wait=180,
+        )
+        with self.lock:
+            self.bytes_by_key[key] = self.bytes_by_key.get(key, 0) + len(r.content)
+            self.reqs_by_key[key] = self.reqs_by_key.get(key, 0) + 1
+        return r
 
     def register(self, key: str, upstream_url: str) -> str:
         self.url_map[key] = upstream_url
@@ -720,14 +709,7 @@ def stac_fetch_pass_features(proc_bbox, date_str: str, orbit: int, direction: st
         "datetime": f"{t_utc0.strftime('%Y-%m-%dT%H:%M:%SZ')}/{t_utc1.strftime('%Y-%m-%dT%H:%M:%SZ')}",
         "limit": 100,
     }
-    for attempt in range(6):
-        r = requests.post(STAC_URL, json=payload, timeout=60)
-        if r.status_code in (429, 500, 502, 503, 504) and attempt < 5:
-            wait = float(r.headers.get("Retry-After") or (2.0 * (attempt + 1)))
-            time.sleep(wait)
-            continue
-        r.raise_for_status()
-        break
+    r = cdse_http.request("POST", STAC_URL, json=payload, timeout=60, max_wait=cdse_http.DISCOVERY_MAX_WAIT)
     cand = []
     proc_geom = box(*proc_bbox)
     for f in r.json().get("features", []):
@@ -884,14 +866,12 @@ def main(argv: list[str] | None = None) -> int:
                 href = assets[akey]["alternate"]["https"]["href"]
                 out_xml = meta_dir / f"{pid}__{akey}.xml"
                 if not out_xml.exists() or out_xml.stat().st_size < 500:
-                    for attempt in range(4):
-                        resp = requests.get(href, headers={"Authorization": f"Bearer {tok.get(force=(attempt > 0))}"}, timeout=60)
-                        if resp.status_code in (401, 429, 500, 502, 503, 504) and attempt < 3:
-                            time.sleep(1.5 * (attempt + 1))
-                            continue
-                        resp.raise_for_status()
-                        out_xml.write_bytes(resp.content)
-                        break
+                    resp = cdse_http.request(
+                        "GET", href,
+                        headers_fn=lambda attempt: {"Authorization": f"Bearer {tok.get(force=(attempt > 0))}"},
+                        timeout=60, retry_on_401=True, max_wait=180,
+                    )
+                    out_xml.write_bytes(resp.content)
                 sl_xml_bytes += out_xml.stat().st_size
             xml_bytes_total += sl_xml_bytes
 

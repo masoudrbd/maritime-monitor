@@ -139,6 +139,7 @@ def fetch_era5(pid: str, t_mid: dt.datetime, out_dir: Path | None = None, wait_m
         try:
             if Client is not None:
                 # bounded retries so a CDS outage cannot eat the 6 h job budget
+                # (CDS has its own client; it does not use the CDSE HTTP helper)
                 c = Client(url=url, key=key, progress=False, maximum_tries=4, retry_after=30, sleep_max=30, timeout=60)
                 r = c.submit(cfg["dataset"], req)
                 while True:

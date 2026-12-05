@@ -20,7 +20,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import discovery, state
+from . import discovery, http as cdse_http, state
 from .settings import mask_path, parse_pass_id, parse_utc, paths, pipeline_cfg, utc_now_iso
 
 
@@ -133,14 +133,37 @@ def _lookback(a) -> int | None:
     return a.lookback_days
 
 
+def _github_output(**kv) -> None:
+    out = os.environ.get("GITHUB_OUTPUT")
+    if not out:
+        return
+    with open(out, "a") as fh:
+        for k, v in kv.items():
+            fh.write(f"{k}={v}\n")
+
+
 def cmd_discover(a) -> int:
     st = state.load()
     now = _clock(a)
-    found = discovery.discover(now=now, lookback_days=_lookback(a))
+    try:
+        found = discovery.discover(now=now, lookback_days=_lookback(a))
+    except cdse_http.RetryError as e:
+        print(f"discovery failed after retries: {e}", flush=True)
+        if a.on_error == "skip":
+            print("skipped, will retry next hour", flush=True)
+            if a.out:
+                Path(a.out).write_text("[]\n")
+            _github_output(discovery_skipped=1, n_todo=0)
+            return 0
+        return 1
     todo = state.todo(st, found, now=now, catchup=a.catchup)
     print(json.dumps({"discovered": [d["pass_id"] for d in found], "todo": [d["pass_id"] for d in todo]}, indent=1))
     if a.out:
         Path(a.out).write_text(json.dumps(todo, indent=1))
+    # A scheduled run that succeeds after a recorded CDSE outage should clear the outage log.
+    from . import notices
+    if notices.load_log().get("discovery_outage"):
+        _github_output(clear_outage=1)
     return 0
 
 
@@ -235,6 +258,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("discover"); p.add_argument("--lookback-days", type=int); p.add_argument("--out")
     p.add_argument("--since-days", type=int); p.add_argument("--now", default=None)
     p.add_argument("--catchup", action="store_true", help="manual catch-up: also re-run radar-only passes of any age")
+    p.add_argument("--on-error", choices=["fail", "skip"], default="fail",
+                   help="skip: exit 0 after retries fail (hourly runs retry next hour). fail: exit 1 (manual).")
     p = sub.add_parser("process")
     p.add_argument("--pass-id", action="append"); p.add_argument("--max-passes", type=int)
     p.add_argument("--backend", choices=["cdse_cog", "openeo"]); p.add_argument("--lookback-days", type=int)

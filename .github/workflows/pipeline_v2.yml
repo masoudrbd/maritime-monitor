@@ -19,6 +19,11 @@ name: Maritime Environmental Monitor v2 pipeline
 # the other passes or the deploy of the good ones. A pipeline-level failure sends "MEM pipeline failed"
 # at most once per 6 h per identical failure (state/v2/notify_log.json).
 #
+# CDSE HTTP calls (STAC, token, COG/asset downloads) retry on 429/502/503/504 and connection errors,
+# with exponential backoff, jitter, and Retry-After, up to about 10 minutes for discovery. If discovery
+# still fails on a scheduled run, check exits 0 ("skipped, will retry next hour") and no failure alert
+# is sent unless it has failed for 6 h in a row. A manual run (including catch-up) still fails.
+#
 # Scheduled and manual runs use different concurrency groups (so a queued hourly run cannot replace a
 # pending manual catch-up). Guards keep them apart: an hourly run does nothing while a manual run is
 # queued or running; a manual production run waits for a running scheduled run (maritime_monitor.v2.runguard).
@@ -40,6 +45,7 @@ name: Maritime Environmental Monitor v2 pipeline
 #
 # Any failed job of a scheduled or manual production run sends one ntfy notice "MEM pipeline failed"
 # (with the run link) to the NTFY_TOPIC secret topic itself (not the -all/-medium/-large alert topics).
+# A scheduled discovery that is still failing after retries is not a failed job; see above.
 
 on:
   schedule:
@@ -116,6 +122,8 @@ jobs:
     outputs:
       n_todo: ${{ steps.d.outputs.n_todo || '0' }}
       catchup_days: ${{ steps.mode.outputs.catchup_days }}
+      discovery_skipped: ${{ steps.d.outputs.discovery_skipped || '0' }}
+      clear_outage: ${{ steps.d.outputs.clear_outage || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Use the latest state from the default branch
@@ -126,6 +134,7 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
           git checkout FETCH_HEAD -- state/v2/passes.json state/v2/alerts_sent.json
+          git checkout FETCH_HEAD -- state/v2/notify_log.json || true
           git reset -q
       - uses: actions/setup-python@v5
         with:
@@ -175,9 +184,11 @@ jobs:
           REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal && '1' || '0' }}
           REHEARSAL_CLOCK: ${{ inputs.window }}
           CATCHUP_DAYS: ${{ steps.mode.outputs.catchup_days }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [ -n "$PASS_ID" ]; then echo "n_todo=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           args=(discover --out "$RUNNER_TEMP/todo.json")
+          if [ "$EVENT" = schedule ]; then args+=(--on-error skip); fi
           if [ -n "$CATCHUP_DAYS" ]; then args+=(--lookback-days "$CATCHUP_DAYS" --catchup); fi
           if [ "$REHEARSAL" = 1 ]; then
             mapfile -t _clk < <(python -c 'import os; from maritime_monitor.v2.rehearsal import parse_rehearsal_clock; s,n = parse_rehearsal_clock(os.environ.get("REHEARSAL_CLOCK","")); print(21 if s is None else s); print(n)')
@@ -188,6 +199,49 @@ jobs:
           n=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$RUNNER_TEMP/todo.json")
           echo "n_todo=$n" >> "$GITHUB_OUTPUT"
           echo "passes to process: $n"
+
+  discovery-notice:
+    # Scheduled discovery that is still failing after retries exits the check job cleanly
+    # ("skipped, will retry next hour"). This job records the outage and alerts only after
+    # 6 h in a row. It also clears the outage once discovery succeeds again. It never fails
+    # the workflow (a problem here must not look like a pipeline failure).
+    needs: check
+    if: github.event_name == 'schedule' && needs.check.result == 'success' && (needs.check.outputs.discovery_skipped == '1' || needs.check.outputs.clear_outage == '1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the latest state from the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- state/v2/notify_log.json || true
+          git reset -q
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Record or clear the discovery outage
+        id: notice
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ACTION: ${{ needs.check.outputs.discovery_skipped == '1' && 'record' || 'clear' }}
+        run: python -m maritime_monitor.v2.notices discovery-outage --action "$ACTION" --run-url "$RUN_URL" --event schedule
+      - name: Commit the notify log
+        if: steps.notice.outputs.changed == '1'
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -m maritime_monitor.v2.state commit-push --kind notify --path state/v2/notify_log.json \
+            --message "state: discovery outage log $(date -u +%Y-%m-%dT%H:%MZ)"
 
   process:
     needs: check
