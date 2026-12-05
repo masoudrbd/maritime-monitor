@@ -899,7 +899,7 @@ def run_rehearsal_alerts(entries: list[dict], cfg: dict, *, test_email: str = ""
                  "skipped": skipped, "site_url": site_url}
     if not topic:
         rep["ntfy_result"] = "SKIPPED"
-        rep["ntfy_detail"] = "NTFY_TOPIC not set"
+        rep["ntfy_detail"] = "no rehearsal topic (repo variable MM_REHEARSAL_NTFY_TOPIC unset); nothing posted"
     elif not msgs:
         rep["ntfy_result"] = "SKIPPED"
         rep["ntfy_detail"] = "no pass qualified"
@@ -907,7 +907,7 @@ def run_rehearsal_alerts(entries: list[dict], cfg: dict, *, test_email: str = ""
         ok = send_ntfy(msgs, http=http, env=env, cfg=cfg.get("ntfy") or {})
         rep["ntfy"] = [{"tier": m.get("tier"), "title": m["title"], "ok": good} for m, good in zip(msgs, ok)]
         rep["ntfy_result"] = "PASS" if any(ok) else "FAIL"
-        rep["ntfy_detail"] = f"{sum(ok)}/{len(ok)} posted to the normal topics"
+        rep["ntfy_detail"] = f"{sum(ok)}/{len(ok)} posted to the rehearsal topic"
     addr = (test_email or "").strip()
     if not addr:
         return rep
@@ -956,7 +956,7 @@ def main(argv=None) -> int:
     p.add_argument("--log", default=str(SENT_LOG))
     p = sub.add_parser("brevo-setup", help="find or create the three Brevo lists and print their ids (needs BREVO_API_KEY)")
     p.add_argument("--dry-run", action="store_true", help="only look up existing lists; create nothing")
-    p = sub.add_parser("rehearse", help="TEST ntfy on the normal topics and one [TEST] email; no list, no campaign")
+    p = sub.add_parser("rehearse", help="TEST ntfy on the rehearsal topic (NTFY_TOPIC as set by the workflow) and one [TEST] email; no list, no campaign")
     p.add_argument("--data-dir", required=True)
     p.add_argument("--test-email", default="")
     p.add_argument("--report", default="")

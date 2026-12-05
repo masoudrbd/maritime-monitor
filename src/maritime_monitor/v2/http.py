@@ -32,6 +32,31 @@ class RetryError(RuntimeError):
     """Retries or the wait budget ran out. Transient; safe to try again later."""
 
 
+# Rehearsal-only fault injection (set from the rehearsal window "stac429=N"; never set in production).
+_INJECT = {"n": 0, "match": "", "status": 429, "retry_after": "2"}
+
+
+def inject_failures(n: int, *, match: str = "stac", status: int = 429, retry_after: str = "2") -> None:
+    """Make the next `n` requests whose URL contains `match` return a synthetic `status` response."""
+    _INJECT.update(n=max(0, int(n)), match=match, status=int(status), retry_after=str(retry_after))
+
+
+class _Injected:
+    def __init__(self, status: int, retry_after: str) -> None:
+        self.status_code = status
+        self.headers = {"Retry-After": retry_after}
+        self.content = b""
+
+    def close(self) -> None:
+        pass
+
+    def raise_for_status(self) -> None:
+        raise requests.HTTPError(f"{self.status_code} (injected)")
+
+    def json(self):
+        return {}
+
+
 def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
     """Seconds to wait from a Retry-After header, or None if it is missing or unusable."""
     if value is None:
@@ -105,7 +130,12 @@ def request(method: str, url: str, *, session: requests.Session | None = None, h
     while True:
         hdrs = headers_fn(attempt) if headers_fn is not None else headers
         try:
-            r = client.request(method, url, headers=hdrs, timeout=timeout, **kwargs)
+            if _INJECT["n"] > 0 and _INJECT["match"] in url:
+                _INJECT["n"] -= 1
+                print(f"rehearsal: injected HTTP {_INJECT['status']} for {method} {url}", flush=True)
+                r = _Injected(_INJECT["status"], _INJECT["retry_after"])
+            else:
+                r = client.request(method, url, headers=hdrs, timeout=timeout, **kwargs)
         except RETRY_EXCEPTIONS as e:
             last = e
             wait = backoff_seconds(attempt, rng=rng)
