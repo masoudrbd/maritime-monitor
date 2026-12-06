@@ -28,19 +28,17 @@
    "updated_utc": "2026-12-06T16:08:21Z"
   },
   "20260523_S1A_R166_DES": {
-   "attempts": 2,
+   "attempts": 3,
    "t_mid_utc": "2026-05-23T02:15:19",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
-    "slicks": 30,
-    "slicks_with_source": 21,
+    "slicks": 34,
+    "slicks_with_source": 30,
     "ships": 1102
    },
-   "processed_utc": "2026-12-05T12:13:16Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:10:04Z",
-   "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-06T16:10:04Z"
+   "processed_utc": "2026-12-06T21:53:39Z",
+   "status": "published",
+   "updated_utc": "2026-12-06T21:53:39Z"
   },
   "20260527_S1A_R057_ASC": {
    "attempts": 2,
@@ -53,9 +51,9 @@
    },
    "processed_utc": "2026-12-05T12:24:52Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:11:47Z",
+   "updated_utc": "2026-12-06T21:55:22Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-06T16:11:47Z"
+   "retry_after_utc": "2026-12-06T21:55:22Z"
   },
   "20260529_S1C_R166_DES": {
    "status": "published",
@@ -96,9 +94,9 @@
    },
    "processed_utc": "2026-12-05T12:37:12Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:31Z",
-   "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:31Z"
+   "updated_utc": "2026-12-06T21:57:06Z",
+   "era5_reason": "queue_timeout",
+   "retry_after_utc": "2026-12-06T21:57:06Z"
   },
   "20260608_S1A_R057_ASC": {
    "attempts": 2,
@@ -111,9 +109,9 @@
    },
    "processed_utc": "2026-12-05T12:47:16Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:32Z",
+   "updated_utc": "2026-12-06T21:57:29Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:32Z"
+   "retry_after_utc": "2026-12-06T23:57:29Z"
   },
   "20260611_S1D_R166_DES": {
    "attempts": 2,
@@ -126,9 +124,9 @@
    },
    "processed_utc": "2026-12-05T12:59:27Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:33Z",
+   "updated_utc": "2026-12-06T21:57:31Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:33Z"
+   "retry_after_utc": "2026-12-06T23:57:31Z"
   },
   "20260615_S1D_R057_ASC": {
    "attempts": 2,
@@ -141,9 +139,9 @@
    },
    "processed_utc": "2026-12-05T13:12:02Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:35Z",
+   "updated_utc": "2026-12-06T21:57:32Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:35Z"
+   "retry_after_utc": "2026-12-06T23:57:32Z"
   },
   "20260616_S1A_R166_DES": {
    "attempts": 2,
@@ -156,9 +154,9 @@
    },
    "processed_utc": "2026-12-05T13:21:57Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:36Z",
+   "updated_utc": "2026-12-06T21:57:32Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:36Z"
+   "retry_after_utc": "2026-12-06T23:57:32Z"
   },
   "20260620_S1A_R057_ASC": {
    "attempts": 2,
@@ -171,9 +169,9 @@
    },
    "processed_utc": "2026-12-05T13:33:57Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:37Z",
+   "updated_utc": "2026-12-06T21:57:33Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:37Z"
+   "retry_after_utc": "2026-12-06T23:57:33Z"
   },
   "20260623_S1D_R166_DES": {
    "status": "published",
@@ -200,9 +198,9 @@
    },
    "processed_utc": "2026-12-05T13:46:09Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:39Z",
+   "updated_utc": "2026-12-06T21:57:34Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:39Z"
+   "retry_after_utc": "2026-12-06T23:57:34Z"
   },
   "20260629_S1C_R166_DES": {
    "status": "published",
@@ -242,9 +240,9 @@
    },
    "processed_utc": "2026-12-05T14:08:15Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:40Z",
+   "updated_utc": "2026-12-06T21:57:34Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:40Z"
+   "retry_after_utc": "2026-12-06T23:57:34Z"
   },
   "20260711_S1C_R166_DES": {
    "status": "published",
@@ -285,9 +283,9 @@
    },
    "processed_utc": "2026-12-05T14:18:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:40Z",
+   "updated_utc": "2026-12-06T21:57:36Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:40Z"
+   "retry_after_utc": "2026-12-06T23:57:36Z"
   },
   "20260727_S1C_R057_ASC": {
    "attempts": 3,
@@ -300,9 +298,9 @@
    },
    "processed_utc": "2026-12-05T14:27:54Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:42Z",
+   "updated_utc": "2026-12-06T21:57:37Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:42Z"
+   "retry_after_utc": "2026-12-06T23:57:37Z"
   },
   "20260729_S1D_R166_DES": {
    "status": "published",
@@ -343,9 +341,9 @@
    },
    "processed_utc": "2026-12-05T02:35:39Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:43Z",
+   "updated_utc": "2026-12-06T21:57:38Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:43Z"
+   "retry_after_utc": "2026-12-06T23:57:38Z"
   },
   "20260814_S1D_R057_ASC": {
    "attempts": 1,
@@ -358,9 +356,9 @@
    },
    "processed_utc": "2026-12-05T02:22:23Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:44Z",
+   "updated_utc": "2026-12-06T21:57:38Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:44Z"
+   "retry_after_utc": "2026-12-06T23:57:38Z"
   },
   "20260816_S1C_R166_DES": {
    "status": "published",
@@ -401,9 +399,9 @@
    },
    "processed_utc": "2026-12-05T02:12:09Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:45Z",
+   "updated_utc": "2026-12-06T21:57:39Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:45Z"
+   "retry_after_utc": "2026-12-06T23:57:39Z"
   },
   "20260901_S1C_R057_ASC": {
    "attempts": 1,
@@ -416,9 +414,9 @@
    },
    "processed_utc": "2026-12-05T02:01:56Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:45Z",
+   "updated_utc": "2026-12-06T21:57:40Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:45Z"
+   "retry_after_utc": "2026-12-06T23:57:40Z"
   },
   "20260903_S1D_R166_DES": {
    "status": "published",
@@ -459,9 +457,9 @@
    },
    "processed_utc": "2026-12-05T01:52:24Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:46Z",
+   "updated_utc": "2026-12-06T21:57:41Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:46Z"
+   "retry_after_utc": "2026-12-06T23:57:41Z"
   },
   "20260919_S1D_R057_ASC": {
    "attempts": 1,
@@ -474,9 +472,9 @@
    },
    "processed_utc": "2026-12-05T01:40:33Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:47Z",
+   "updated_utc": "2026-12-06T21:57:41Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:47Z"
+   "retry_after_utc": "2026-12-06T23:57:41Z"
   },
   "20260921_S1C_R166_DES": {
    "status": "published",
@@ -517,9 +515,9 @@
    },
    "processed_utc": "2026-12-05T01:28:12Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:48Z",
+   "updated_utc": "2026-12-06T21:57:42Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:48Z"
+   "retry_after_utc": "2026-12-06T23:57:42Z"
   },
   "20261007_S1C_R057_ASC": {
    "attempts": 1,
@@ -532,9 +530,9 @@
    },
    "processed_utc": "2026-12-05T01:16:22Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:50Z",
+   "updated_utc": "2026-12-06T21:57:42Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:50Z"
+   "retry_after_utc": "2026-12-06T23:57:42Z"
   },
   "20261009_S1D_R166_DES": {
    "status": "published",
@@ -575,9 +573,9 @@
    },
    "processed_utc": "2026-12-05T01:04:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T16:12:50Z",
+   "updated_utc": "2026-12-06T21:57:43Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-06T18:12:50Z"
+   "retry_after_utc": "2026-12-06T23:57:43Z"
   },
   "20261025_S1D_R057_ASC": {
    "attempts": 2,
@@ -698,8 +696,8 @@
    },
    "processed_utc": "2026-12-04T02:14:17Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-06T21:00:47Z",
-   "retry_after_utc": "2026-12-06T21:00:47Z",
+   "updated_utc": "2026-12-06T21:59:25Z",
+   "retry_after_utc": "2026-12-06T21:59:25Z",
    "era5_reason": "queue_timeout"
   },
   "20261202_S1C_R166_DES": {
@@ -732,5 +730,5 @@
    "retry_after_utc": "2026-12-12T14:15:57Z"
   }
  },
- "updated_utc": "2026-12-06T21:00:47Z"
+ "updated_utc": "2026-12-06T21:59:25Z"
 }
