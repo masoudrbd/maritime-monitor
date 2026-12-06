@@ -387,7 +387,28 @@
    "email": {},
    "skipped": "baseline",
    "registered_utc": "2026-12-04T08:27:52Z"
+  },
+  "20261206_S1C_R057_ASC": {
+   "pass_id": "20261206_S1C_R057_ASC",
+   "date_utc": "2026-12-06T14:15:57Z",
+   "platform": "S1C",
+   "orbit": 57,
+   "direction": "ASCENDING",
+   "candidates": 16,
+   "largest_km2": 17.8,
+   "total_km2": 70.0,
+   "preliminary": true,
+   "tiers": [],
+   "n_by_tier": {
+    "all": 0,
+    "medium": 0,
+    "large": 0
+   },
+   "registered_utc": "2026-12-06T15:55:02Z",
+   "ntfy": {},
+   "email": {},
+   "skipped": "below_min_area"
   }
  },
- "updated_utc": "2026-12-05T14:51:38Z"
+ "updated_utc": "2026-12-06T15:55:03Z"
 }
