@@ -703,8 +703,9 @@
    },
    "processed_utc": "2026-12-04T01:23:57Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-04T01:23:57Z",
-   "retry_after_utc": "2026-12-08T02:14:43Z"
+   "updated_utc": "2026-12-08T02:30:18Z",
+   "retry_after_utc": "2026-12-08T02:30:18Z",
+   "era5_reason": "queue_timeout"
   },
   "20261206_S1C_R057_ASC": {
    "attempts": 1,
@@ -722,5 +723,5 @@
    "retry_after_utc": "2026-12-12T14:15:57Z"
   }
  },
- "updated_utc": "2026-12-07T23:14:22Z"
+ "updated_utc": "2026-12-08T02:30:18Z"
 }
