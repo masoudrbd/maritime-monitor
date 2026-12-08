@@ -701,8 +701,8 @@
    },
    "processed_utc": "2026-12-04T01:23:57Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-08T04:00:00Z",
-   "retry_after_utc": "2026-12-08T04:00:00Z",
+   "updated_utc": "2026-12-08T05:28:56Z",
+   "retry_after_utc": "2026-12-08T05:28:56Z",
    "era5_reason": "queue_timeout"
   },
   "20261206_S1C_R057_ASC": {
@@ -719,7 +719,22 @@
    "updated_utc": "2026-12-06T15:52:35Z",
    "era5_reason": "not_released",
    "retry_after_utc": "2026-12-12T14:15:57Z"
+  },
+  "20261208_S1D_R166_DES": {
+   "attempts": 1,
+   "t_mid_utc": "2026-12-08T02:14:48",
+   "model_src": "radar_only_ERA5_pending",
+   "counts": {
+    "slicks": 16,
+    "slicks_with_source": 5,
+    "ships": 1073
+   },
+   "processed_utc": "2026-12-08T05:27:11Z",
+   "status": "era5_pending",
+   "updated_utc": "2026-12-08T05:27:11Z",
+   "era5_reason": "not_released",
+   "retry_after_utc": "2026-12-14T02:14:48Z"
   }
  },
- "updated_utc": "2026-12-08T04:00:04Z"
+ "updated_utc": "2026-12-08T05:28:56Z"
 }
