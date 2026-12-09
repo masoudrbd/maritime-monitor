@@ -174,19 +174,17 @@
    "source": "published before the GitHub Actions pipeline"
   },
   "20260628_S1A_R166_DES": {
-   "attempts": 2,
+   "attempts": 3,
    "t_mid_utc": "2026-06-28T02:15:17",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
-    "slicks": 21,
-    "slicks_with_source": 11,
+    "slicks": 22,
+    "slicks_with_source": 18,
     "ships": 1010
    },
-   "processed_utc": "2026-12-05T13:46:09Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-09T09:57:48Z",
-   "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-09T09:57:48Z"
+   "processed_utc": "2026-12-09T15:44:24Z",
+   "status": "published",
+   "updated_utc": "2026-12-09T15:44:24Z"
   },
   "20260629_S1C_R166_DES": {
    "status": "published",
@@ -226,9 +224,9 @@
    },
    "processed_utc": "2026-12-05T14:08:15Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T09:59:31Z",
+   "updated_utc": "2026-12-09T15:46:09Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-09T09:59:31Z"
+   "retry_after_utc": "2026-12-09T15:46:09Z"
   },
   "20260711_S1C_R166_DES": {
    "status": "published",
@@ -269,9 +267,9 @@
    },
    "processed_utc": "2026-12-05T14:18:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:16Z",
+   "updated_utc": "2026-12-09T15:47:53Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-09T10:01:16Z"
+   "retry_after_utc": "2026-12-09T15:47:53Z"
   },
   "20260727_S1C_R057_ASC": {
    "attempts": 3,
@@ -284,9 +282,9 @@
    },
    "processed_utc": "2026-12-05T14:27:54Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:41Z",
-   "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:41Z"
+   "updated_utc": "2026-12-09T15:49:38Z",
+   "era5_reason": "queue_timeout",
+   "retry_after_utc": "2026-12-09T15:49:38Z"
   },
   "20260729_S1D_R166_DES": {
    "status": "published",
@@ -327,9 +325,9 @@
    },
    "processed_utc": "2026-12-05T02:35:39Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:42Z",
+   "updated_utc": "2026-12-09T15:50:02Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:42Z"
+   "retry_after_utc": "2026-12-09T17:50:02Z"
   },
   "20260814_S1D_R057_ASC": {
    "attempts": 1,
@@ -342,9 +340,9 @@
    },
    "processed_utc": "2026-12-05T02:22:23Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:42Z",
+   "updated_utc": "2026-12-09T15:50:04Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:42Z"
+   "retry_after_utc": "2026-12-09T17:50:04Z"
   },
   "20260816_S1C_R166_DES": {
    "status": "published",
@@ -385,9 +383,9 @@
    },
    "processed_utc": "2026-12-05T02:12:09Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:43Z",
+   "updated_utc": "2026-12-09T15:50:05Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:43Z"
+   "retry_after_utc": "2026-12-09T17:50:05Z"
   },
   "20260901_S1C_R057_ASC": {
    "attempts": 1,
@@ -400,9 +398,9 @@
    },
    "processed_utc": "2026-12-05T02:01:56Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:44Z",
+   "updated_utc": "2026-12-09T15:50:06Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:44Z"
+   "retry_after_utc": "2026-12-09T17:50:06Z"
   },
   "20260903_S1D_R166_DES": {
    "status": "published",
@@ -443,9 +441,9 @@
    },
    "processed_utc": "2026-12-05T01:52:24Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:46Z",
+   "updated_utc": "2026-12-09T15:50:07Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:46Z"
+   "retry_after_utc": "2026-12-09T17:50:07Z"
   },
   "20260919_S1D_R057_ASC": {
    "attempts": 1,
@@ -458,9 +456,9 @@
    },
    "processed_utc": "2026-12-05T01:40:33Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:47Z",
+   "updated_utc": "2026-12-09T15:50:09Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:47Z"
+   "retry_after_utc": "2026-12-09T17:50:09Z"
   },
   "20260921_S1C_R166_DES": {
    "status": "published",
@@ -501,9 +499,9 @@
    },
    "processed_utc": "2026-12-05T01:28:12Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:49Z",
+   "updated_utc": "2026-12-09T15:50:10Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:49Z"
+   "retry_after_utc": "2026-12-09T17:50:10Z"
   },
   "20261007_S1C_R057_ASC": {
    "attempts": 1,
@@ -516,9 +514,9 @@
    },
    "processed_utc": "2026-12-05T01:16:22Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:50Z",
+   "updated_utc": "2026-12-09T15:50:11Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:50Z"
+   "retry_after_utc": "2026-12-09T17:50:11Z"
   },
   "20261009_S1D_R166_DES": {
    "status": "published",
@@ -559,9 +557,9 @@
    },
    "processed_utc": "2026-12-05T01:04:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-09T10:01:51Z",
+   "updated_utc": "2026-12-09T15:50:12Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-09T12:01:51Z"
+   "retry_after_utc": "2026-12-09T17:50:12Z"
   },
   "20261025_S1D_R057_ASC": {
    "attempts": 2,
@@ -728,5 +726,5 @@
    "retry_after_utc": "2026-12-14T02:14:48Z"
   }
  },
- "updated_utc": "2026-12-09T10:01:51Z"
+ "updated_utc": "2026-12-09T15:50:12Z"
 }
