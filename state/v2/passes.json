@@ -268,19 +268,17 @@
    "updated_utc": "2026-12-10T03:49:45Z"
   },
   "20260727_S1C_R057_ASC": {
-   "attempts": 3,
+   "attempts": 4,
    "t_mid_utc": "2026-07-27T14:15:56",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
-    "slicks": 38,
-    "slicks_with_source": 22,
+    "slicks": 52,
+    "slicks_with_source": 36,
     "ships": 987
    },
-   "processed_utc": "2026-12-05T14:27:54Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:51:30Z",
-   "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-10T03:51:30Z"
+   "processed_utc": "2026-12-10T09:16:12Z",
+   "status": "published",
+   "updated_utc": "2026-12-10T09:16:12Z"
   },
   "20260729_S1D_R166_DES": {
    "status": "published",
@@ -321,9 +319,9 @@
    },
    "processed_utc": "2026-12-05T02:35:39Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:53:15Z",
+   "updated_utc": "2026-12-10T09:17:56Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-10T03:53:15Z"
+   "retry_after_utc": "2026-12-10T09:17:56Z"
   },
   "20260814_S1D_R057_ASC": {
    "attempts": 1,
@@ -336,9 +334,9 @@
    },
    "processed_utc": "2026-12-05T02:22:23Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:54:58Z",
+   "updated_utc": "2026-12-10T09:19:42Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-10T03:54:58Z"
+   "retry_after_utc": "2026-12-10T09:19:42Z"
   },
   "20260816_S1C_R166_DES": {
    "status": "published",
@@ -379,9 +377,9 @@
    },
    "processed_utc": "2026-12-05T02:12:09Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:24Z",
-   "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:24Z"
+   "updated_utc": "2026-12-10T09:21:25Z",
+   "era5_reason": "queue_timeout",
+   "retry_after_utc": "2026-12-10T09:21:25Z"
   },
   "20260901_S1C_R057_ASC": {
    "attempts": 1,
@@ -394,9 +392,9 @@
    },
    "processed_utc": "2026-12-05T02:01:56Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:25Z",
+   "updated_utc": "2026-12-10T09:21:48Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:25Z"
+   "retry_after_utc": "2026-12-10T11:21:48Z"
   },
   "20260903_S1D_R166_DES": {
    "status": "published",
@@ -437,9 +435,9 @@
    },
    "processed_utc": "2026-12-05T01:52:24Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:26Z",
+   "updated_utc": "2026-12-10T09:21:49Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:26Z"
+   "retry_after_utc": "2026-12-10T11:21:49Z"
   },
   "20260919_S1D_R057_ASC": {
    "attempts": 1,
@@ -452,9 +450,9 @@
    },
    "processed_utc": "2026-12-05T01:40:33Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:29Z",
+   "updated_utc": "2026-12-10T09:21:50Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:29Z"
+   "retry_after_utc": "2026-12-10T11:21:50Z"
   },
   "20260921_S1C_R166_DES": {
    "status": "published",
@@ -495,9 +493,9 @@
    },
    "processed_utc": "2026-12-05T01:28:12Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:31Z",
+   "updated_utc": "2026-12-10T09:21:51Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:31Z"
+   "retry_after_utc": "2026-12-10T11:21:51Z"
   },
   "20261007_S1C_R057_ASC": {
    "attempts": 1,
@@ -510,9 +508,9 @@
    },
    "processed_utc": "2026-12-05T01:16:22Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:32Z",
+   "updated_utc": "2026-12-10T09:21:52Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:32Z"
+   "retry_after_utc": "2026-12-10T11:21:52Z"
   },
   "20261009_S1D_R166_DES": {
    "status": "published",
@@ -553,9 +551,9 @@
    },
    "processed_utc": "2026-12-05T01:04:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-10T03:55:33Z",
+   "updated_utc": "2026-12-10T09:21:53Z",
    "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-10T05:55:33Z"
+   "retry_after_utc": "2026-12-10T11:21:53Z"
   },
   "20261025_S1D_R057_ASC": {
    "attempts": 2,
@@ -722,5 +720,5 @@
    "retry_after_utc": "2026-12-14T02:14:48Z"
   }
  },
- "updated_utc": "2026-12-10T03:55:33Z"
+ "updated_utc": "2026-12-10T09:21:53Z"
 }
