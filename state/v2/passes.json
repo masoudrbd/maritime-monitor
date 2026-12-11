@@ -430,19 +430,17 @@
    "updated_utc": "2026-12-11T07:33:49Z"
   },
   "20260919_S1D_R057_ASC": {
-   "attempts": 1,
+   "attempts": 2,
    "t_mid_utc": "2026-09-19T14:16:16",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
-    "slicks": 27,
-    "slicks_with_source": 8,
+    "slicks": 47,
+    "slicks_with_source": 30,
     "ships": 1113
    },
-   "processed_utc": "2026-12-05T01:40:33Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-11T09:35:42Z",
-   "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-11T09:35:42Z"
+   "processed_utc": "2026-12-11T15:40:03Z",
+   "status": "published",
+   "updated_utc": "2026-12-11T15:40:03Z"
   },
   "20260921_S1C_R166_DES": {
    "status": "published",
@@ -473,19 +471,17 @@
    "source": "published before the GitHub Actions pipeline"
   },
   "20261003_S1C_R166_DES": {
-   "attempts": 1,
+   "attempts": 2,
    "t_mid_utc": "2026-10-03T02:14:45",
-   "model_src": "radar_only_ERA5_pending",
+   "model_src": "ERA5",
    "counts": {
-    "slicks": 37,
-    "slicks_with_source": 11,
+    "slicks": 45,
+    "slicks_with_source": 24,
     "ships": 1019
    },
-   "processed_utc": "2026-12-05T01:28:12Z",
-   "status": "era5_pending",
-   "updated_utc": "2026-12-11T09:37:25Z",
-   "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-11T09:37:25Z"
+   "processed_utc": "2026-12-11T15:51:28Z",
+   "status": "published",
+   "updated_utc": "2026-12-11T15:51:28Z"
   },
   "20261007_S1C_R057_ASC": {
    "attempts": 1,
@@ -498,9 +494,9 @@
    },
    "processed_utc": "2026-12-05T01:16:22Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-11T09:39:09Z",
+   "updated_utc": "2026-12-11T15:53:12Z",
    "era5_reason": "queue_timeout",
-   "retry_after_utc": "2026-12-11T09:39:09Z"
+   "retry_after_utc": "2026-12-11T15:53:12Z"
   },
   "20261009_S1D_R166_DES": {
    "status": "published",
@@ -541,9 +537,9 @@
    },
    "processed_utc": "2026-12-05T01:04:18Z",
    "status": "era5_pending",
-   "updated_utc": "2026-12-11T07:39:24Z",
-   "era5_reason": "queue_full",
-   "retry_after_utc": "2026-12-11T09:39:24Z"
+   "updated_utc": "2026-12-11T15:54:57Z",
+   "era5_reason": "queue_timeout",
+   "retry_after_utc": "2026-12-11T15:54:57Z"
   },
   "20261025_S1D_R057_ASC": {
    "attempts": 2,
@@ -710,5 +706,5 @@
    "retry_after_utc": "2026-12-14T02:14:48Z"
   }
  },
- "updated_utc": "2026-12-11T09:39:09Z"
+ "updated_utc": "2026-12-11T15:54:57Z"
 }
