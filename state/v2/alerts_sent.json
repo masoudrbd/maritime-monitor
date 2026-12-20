@@ -471,7 +471,28 @@
    "ntfy": {},
    "email": {},
    "skipped": "below_min_area"
+  },
+  "20261220_S1D_R166_DES": {
+   "pass_id": "20261220_S1D_R166_DES",
+   "date_utc": "2026-12-20T02:14:48Z",
+   "platform": "S1D",
+   "orbit": 166,
+   "direction": "DESCENDING",
+   "candidates": 7,
+   "largest_km2": 6.9,
+   "total_km2": 20.1,
+   "preliminary": true,
+   "tiers": [],
+   "n_by_tier": {
+    "all": 0,
+    "medium": 0,
+    "large": 0
+   },
+   "registered_utc": "2026-12-20T06:19:21Z",
+   "ntfy": {},
+   "email": {},
+   "skipped": "below_min_area"
   }
  },
- "updated_utc": "2026-12-20T02:33:04Z"
+ "updated_utc": "2026-12-20T06:19:22Z"
 }
