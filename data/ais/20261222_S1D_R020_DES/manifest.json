@@ -1,0 +1,30 @@
+{
+  "pass_id": "20261222_S1D_R020_DES",
+  "zone_id": "mem_v2_footprints",
+  "bbox": [
+    53.550000000000004,
+    23.79,
+    58.79,
+    28.080000000000002
+  ],
+  "window_start_utc": "2026-12-22T01:22:32Z",
+  "window_end_utc": "2026-12-22T02:29:10Z",
+  "window_start_rome": "2026-12-22 02:22 CET",
+  "window_end_rome": "2026-12-22 03:29 CET",
+  "started_utc": "2026-12-22T01:22:38Z",
+  "finished_utc": "2026-12-22T02:29:10Z",
+  "position_count": 91,
+  "static_count": 13,
+  "unique_mmsi": 14,
+  "raw_messages": 105,
+  "message_types": {
+    "SubscriptionConfirmation": 1,
+    "PositionReport": 88,
+    "StaticDataReport": 3,
+    "StandardClassBPositionReport": 3,
+    "ShipStaticData": 10
+  },
+  "reconnects": 0,
+  "positions_file": "positions.jsonl.gz",
+  "static_file": "static.jsonl.gz"
+}
