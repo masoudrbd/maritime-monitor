@@ -1,0 +1,26 @@
+{
+  "pass_id": "20261223_S1C_R130_ASC",
+  "zone_id": "mem_v2_footprints",
+  "bbox": [
+    53.550000000000004,
+    23.79,
+    58.79,
+    28.080000000000002
+  ],
+  "window_start_utc": "2026-12-23T13:53:50Z",
+  "window_end_utc": "2026-12-23T14:54:45Z",
+  "window_start_rome": "2026-12-23 14:53 CET",
+  "window_end_rome": "2026-12-23 15:54 CET",
+  "started_utc": "2026-12-23T13:53:56Z",
+  "finished_utc": "2026-12-23T14:54:46Z",
+  "position_count": 0,
+  "static_count": 0,
+  "unique_mmsi": 0,
+  "raw_messages": 1,
+  "message_types": {
+    "SubscriptionConfirmation": 1
+  },
+  "reconnects": 0,
+  "positions_file": "positions.jsonl.gz",
+  "static_file": "static.jsonl.gz"
+}
