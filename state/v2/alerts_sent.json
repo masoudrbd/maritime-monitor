@@ -492,7 +492,39 @@
    "ntfy": {},
    "email": {},
    "skipped": "below_min_area"
+  },
+  "20261224_S1D_R057_ASC": {
+   "pass_id": "20261224_S1D_R057_ASC",
+   "date_utc": "2026-12-24T14:16:14Z",
+   "platform": "S1D",
+   "orbit": 57,
+   "direction": "ASCENDING",
+   "candidates": 78,
+   "largest_km2": 117.7,
+   "total_km2": 352.3,
+   "preliminary": true,
+   "tiers": [
+    "all",
+    "medium",
+    "large"
+   ],
+   "n_by_tier": {
+    "all": 1,
+    "medium": 1,
+    "large": 1
+   },
+   "registered_utc": "2026-12-24T17:50:02Z",
+   "ntfy": {
+    "all": "2026-12-24T17:50:02Z",
+    "medium": "2026-12-24T17:50:02Z",
+    "large": "2026-12-24T17:50:02Z"
+   },
+   "email": {
+    "all": "2026-12-24T17:50:03Z"
+   },
+   "skipped": null
   }
  },
- "updated_utc": "2026-12-24T15:18:50Z"
+ "email_last_sent_utc": "2026-12-24T17:50:04Z",
+ "updated_utc": "2026-12-24T17:50:05Z"
 }
