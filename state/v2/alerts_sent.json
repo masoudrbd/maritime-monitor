@@ -520,7 +520,9 @@
     "large": "2026-12-24T17:50:02Z"
    },
    "email": {
-    "all": "2026-12-24T17:50:03Z"
+    "all": "2026-12-24T17:50:03Z",
+    "medium": "expired",
+    "large": "expired"
    },
    "skipped": null
   },
@@ -551,11 +553,40 @@
     "large": "2026-12-26T05:43:57Z"
    },
    "email": {
-    "all": "2026-12-26T05:43:58Z"
+    "all": "2026-12-26T05:43:58Z",
+    "medium": "expired",
+    "large": "expired"
+   },
+   "skipped": null
+  },
+  "20261230_S1C_R057_ASC": {
+   "pass_id": "20261230_S1C_R057_ASC",
+   "date_utc": "2026-12-30T14:15:55Z",
+   "platform": "S1C",
+   "orbit": 57,
+   "direction": "ASCENDING",
+   "candidates": 24,
+   "largest_km2": 43.0,
+   "total_km2": 153.4,
+   "preliminary": true,
+   "tiers": [
+    "all"
+   ],
+   "n_by_tier": {
+    "all": 2,
+    "medium": 0,
+    "large": 0
+   },
+   "registered_utc": "2026-12-30T16:19:35Z",
+   "ntfy": {
+    "all": "2026-12-30T16:19:35Z"
+   },
+   "email": {
+    "all": "2026-12-30T16:19:37Z"
    },
    "skipped": null
   }
  },
- "email_last_sent_utc": "2026-12-26T05:43:59Z",
- "updated_utc": "2026-12-26T05:43:59Z"
+ "email_last_sent_utc": "2026-12-30T16:19:37Z",
+ "updated_utc": "2026-12-30T16:19:37Z"
 }
