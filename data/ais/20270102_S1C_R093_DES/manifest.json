@@ -1,0 +1,24 @@
+{
+  "pass_id": "20270102_S1C_R093_DES",
+  "zone_id": "mem_v2_footprints",
+  "bbox": [
+    53.550000000000004,
+    23.79,
+    58.79,
+    28.080000000000002
+  ],
+  "window_start_utc": "2027-01-02T01:36:00Z",
+  "window_end_utc": "2027-01-02T02:37:00Z",
+  "window_start_rome": "2027-01-02 02:36 CET",
+  "window_end_rome": "2027-01-02 03:37 CET",
+  "started_utc": "2027-01-02T01:36:03Z",
+  "finished_utc": "2027-01-02T02:37:00Z",
+  "position_count": 0,
+  "static_count": 0,
+  "unique_mmsi": 0,
+  "raw_messages": 0,
+  "message_types": {},
+  "reconnects": 125,
+  "positions_file": "positions.jsonl.gz",
+  "static_file": "static.jsonl.gz"
+}
